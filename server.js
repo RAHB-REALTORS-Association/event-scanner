@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
+import { attendanceMode, createAttendance, stopAdapters } from './attendance.js';
 import { createAccess } from './access.js';
 import { RequestError, readJson } from './http.js';
 import { openScans } from './scans.js';
@@ -14,7 +15,10 @@ const dataDir = resolve(process.env.DATA_DIR ?? 'data');
 mkdirSync(dataDir, { recursive: true });
 
 const access = createAccess();
-const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents);
+const agentbookMode=attendanceMode();
+const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents,agentbookMode);
+const attendance=createAttendance(scans,{mode:agentbookMode});
+setInterval(()=>attendance.tick().catch(()=>{}),1000).unref();
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -27,6 +31,7 @@ const assets = new Map([
   ['/qr-worker.js', ['qr-worker.js', 'text/javascript; charset=utf-8']],
   ['/vendor/jsqr.js', ['../node_modules/jsqr/dist/jsQR.js', 'text/javascript; charset=utf-8']],
   ['/storage.js', ['storage.js', 'text/javascript; charset=utf-8']],
+  ['/attendance-ui.js', ['attendance-ui.js', 'text/javascript; charset=utf-8']],
   ['/ticket.js', ['ticket.js', 'text/javascript; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8']],
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
@@ -63,6 +68,23 @@ const server = createServer(async (request, response) => {
       await readJson(request, 1024);
       access.lock(request, response, role);
       return json(response, 200, { ok: true });
+    }
+    if(path==='/api/admin/attendance' && request.method==='GET') {
+      access.requireSession(request,'admin');
+      return json(response,200,attendance.state());
+    }
+    if(path==='/api/admin/attendance/resume' && request.method==='POST') {
+      access.requireSession(request,'admin');
+      await readJson(request,1024);
+      const state=attendance.state();
+      if(state.mode!=='inspect'||state.busy)return json(response,409,{error:'Read-only inspection is disabled or busy.'});
+      void attendance.resume();
+      return json(response,202,attendance.state());
+    }
+    if(request.method==='POST' && path==='/api/attendance/status') {
+      access.requireSession(request,'operator');
+      const body=await readJson(request,4096);
+      return json(response,200,{mode:agentbookMode,writesEnabled:false,results:scans.attendanceStatus(body?.ids)});
     }
     if (request.method === 'POST' && path === '/api/scans') {
       access.requireSession(request, 'operator');
@@ -103,4 +125,10 @@ server.listen(port, host, () => {
   const address = server.address();
   const displayHost = address.address.includes(':') ? `[${address.address}]` : address.address;
   console.log(`Event Scanner is running at http://${displayHost}:${address.port}`);
+});
+
+for (const signal of ['SIGTERM','SIGINT']) process.once(signal,()=>{
+  stopAdapters();
+  server.close();
+  process.exit(0);
 });

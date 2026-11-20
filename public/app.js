@@ -1,3 +1,4 @@
+import { attendanceLabel } from './attendance-ui.js';
 import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, parseTicket, splitScans } from './ticket.js';
 import { acknowledgeScans, pendingScans, randomId, saveScans, scanHistory } from './storage.js';
 import { setupCamera } from './camera.js';
@@ -51,6 +52,7 @@ let latestId;
 let access;
 let stationSuffix;
 let glow;
+let attendanceByScan=new Map();
 
 try {
   const saved = localStorage.getItem('scan-suffix');
@@ -171,7 +173,10 @@ function renderRecent() {
     if (scan.pending) feedback('queued', 'Scan queued', message);
     else if (scan.outcome === 'duplicate') feedback('duplicate', 'Ticket already logged', message);
     else if (scan.outcome === 'invalid_event') feedback('error', 'Event not allowed', message);
-    else feedback('saved', 'Ticket logged', message);
+    else {
+      const attendance=attendanceByScan.get(scan.id);
+      feedback(attendance?.status==='already_present'?'saved':['review','session_expired','paused'].includes(attendance?.status)?'error':'queued', 'Ticket logged', `${message} · ${attendanceLabel(attendance?.status)}`);
+    }
     break;
   }
   const count = `${pending} queued`;
@@ -195,6 +200,10 @@ function renderRecent() {
     status.dataset.pending = String(Boolean(scan.pending));
     status.dataset.outcome = scan.pending ? 'queued' : scan.outcome ?? 'accepted';
     status.textContent = scan.pending ? 'Queued' : SCAN_OUTCOMES[status.dataset.outcome];
+    const attendance=document.createElement('small');
+    attendance.className='scan-meta';
+    attendance.textContent=scan.pending?'Awaiting sync — AgentBook not checked':attendanceLabel(attendanceByScan.get(scan.id)?.status);
+    info.append(attendance);
     row.append(info, status);
     return row;
   });
@@ -266,6 +275,12 @@ async function sync() {
       await acknowledgeScans(batch, results);
       await refresh();
       batch = await pendingScans();
+    }
+    const ids=recent.filter(scan=>!scan.pending).map(scan=>scan.id);
+    if(ids.length) {
+      const result=await requestJson('/api/attendance/status',sendJson('POST',{ids}));
+      attendanceByScan=new Map(result.results.map(item=>[item.id,item]));
+      renderRecent();
     }
     renderConnection('connected', 'Connected');
   } catch (error) {

@@ -7,3 +7,11 @@
 !scans.js
 !public/
 !public/**
+!attendance.js
+!agentbook/
+!agentbook/__init__.py
+!agentbook/inspect.py
+!agentbook/worker.py
+!agentbook/requirements.txt
+!agentbook/bootstrap.py
+!agentbook/probe.py

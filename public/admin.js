@@ -1,3 +1,4 @@
+import { attendanceLabel } from './attendance-ui.js';
 import { bindUnlock, requestJson, sendJson } from './session.js';
 import { SCAN_OUTCOMES } from './ticket.js';
 
@@ -24,7 +25,7 @@ function showGate(message = '') {
   gateMessage.textContent = message;
 }
 
-function append({ ticketId, eventId, scannedAt, outcome }) {
+function append({ ticketId, eventId, scannedAt, outcome, attendanceStatus }) {
   const row = rows.insertRow();
   row.insertCell().textContent = ticketId;
   row.cells[0].className = 'ticket-value';
@@ -35,6 +36,7 @@ function append({ ticketId, eventId, scannedAt, outcome }) {
   badge.dataset.outcome = outcome;
   badge.textContent = SCAN_OUTCOMES[outcome];
   row.insertCell().append(badge);
+  row.insertCell().textContent=attendanceLabel(attendanceStatus);
 }
 
 async function load(cursor = null) {
@@ -94,3 +96,22 @@ window.addEventListener('pageshow', checkExpiry);
 requestJson('/api/session/admin').then(showLog).catch((error) => {
   if (error.status === 503) gateMessage.textContent = error.message;
 });
+
+const resumeAgentbook=document.querySelector('#resume-agentbook');
+async function checkAgentbook() {
+  if(!session)return;
+  try {
+    const state=await requestJson('/api/admin/attendance');
+    resumeAgentbook.disabled=state.mode!=='inspect'||state.busy;
+    const messages={checking:'Verifying AgentBook login and Cornerstone…',ready:'AgentBook verified; paused inspections resumed. Review jobs were not replayed.',failed:'AgentBook login/Cornerstone verification failed. Complete authorized login, then try again.'};
+    if(messages[state.recovery])logMessage.textContent=messages[state.recovery];
+  } catch {resumeAgentbook.disabled=true;}
+}
+resumeAgentbook.addEventListener('click',async()=>{
+  resumeAgentbook.disabled=true;
+  try {
+    await requestJson('/api/admin/attendance/resume',sendJson('POST',{}));
+    await checkAgentbook();
+  } catch(error){logMessage.textContent=error.status?error.message:'Unable to verify AgentBook session.';}
+});
+setInterval(()=>{void checkAgentbook();},4000);

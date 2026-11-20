@@ -32,6 +32,7 @@
       <div class="page-head admin-page-head">
         <div><h1 id="admin-log-title">Central scan log</h1><p>Scan results from all stations.</p></div>
         <div class="admin-actions">
+          <button id="resume-agentbook" class="secondary-button" type="button" disabled>Resume AgentBook inspections</button>
           <button id="refresh-log" class="secondary-button" type="button">Refresh</button>
           <a class="secondary-button" href="/api/scans.csv" download="ticket-scans.csv"><span class="icon-download" aria-hidden="true"></span>Export accepted scans</a>
         </div>
@@ -39,7 +40,7 @@
       <p id="admin-log-message" role="status"></p>
       <div class="card table-wrap">
         <table class="admin-table">
-          <thead><tr><th scope="col">Ticket ID</th><th scope="col">Event ID</th><th scope="col">Scanned</th><th scope="col">Result</th></tr></thead>
+          <thead><tr><th scope="col">Ticket ID</th><th scope="col">Event ID</th><th scope="col">Scanned</th><th scope="col">Result</th><th scope="col">AgentBook attendance</th></tr></thead>
           <tbody id="central-scans"></tbody>
         </table>
       </div>

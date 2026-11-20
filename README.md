@@ -44,7 +44,7 @@ Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session co
 
 **Scan queued** means the scan is stored on the device. **Ticket logged** means the server accepted it. **Ticket already logged** means that ticket already has an accepted scan for this event. If two offline stations scan the same ticket, the first scan to sync is accepted. **Event not allowed** means the code is outside the configured event list. Wait for **0 queued** on each station before exporting the final log.
 
-The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. It does not look the ticket up in AgentBook.
+The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. With the default `AGENTBOOK_MODE=off`, it does not look the ticket up in AgentBook. Optional inspect mode checks the exact ticket in a verified Cornerstone session; it never submits attendance.
 
 ## Reconcile attendance
 
@@ -61,3 +61,43 @@ Run `npm test` to check QR parsing, suffix handling, PIN permissions, migration,
 5. Use `/api/status` for the health check. After deploying, verify the certificate and health response, then scan a test ticket from a phone and confirm it appears in the admin log.
 
 Coolify starts with a separate central log. Drain any queued LAN-preview scans before switching URLs and export that preview's CSV if you need its records for reconciliation.
+
+## Combined Cornerstone AgentBook integration
+
+This branch preserves the scanner/offline/admin/CSV application and incorporates
+Cornerstone check-in's observed-UI adapter. **Live writes are disabled in code.**
+`Ticket logged` records capture only. The separate AgentBook result can report
+`Verified already present`, `Modal inspected — not submitted`, a login requirement,
+or manual review. Neither scan acceptance nor modal inspection means attendance
+was changed. CSV remains a capture/reconciliation export, not confirmed attendance.
+
+Default operation needs Node only. For optional local read-only inspection:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r agentbook/requirements-dev.txt
+.venv/bin/python -m playwright install chromium
+AGENTBOOK_STORAGE_STATE=./private/agentbook-state.json .venv/bin/python -m agentbook.bootstrap
+```
+
+Complete authorized login/2FA in the visible browser, then type `READY` in its
+terminal. The helper selects and verifies Cornerstone and saves private state.
+Never share or commit that file. In local runtime configuration set
+`AGENTBOOK_MODE=inspect`, `AGENTBOOK_PYTHON` to the absolute `.venv/bin/python` path,
+and `AGENTBOOK_STORAGE_STATE` to the private file. Keep station/admin PINs private.
+Run Node with the existing env-file command. No source or branch enables live mode;
+`AGENTBOOK_MODE=live` is rejected even if a legacy write opt-in is present.
+
+The Docker image includes the optional Python/Chromium runtime. Mount authorized
+state read-only at `/secrets/agentbook-state.json`; do not bake it into the image.
+The runtime still defaults off. Continue to deploy a single replica with the
+existing persistent `/app/data` volume; do not replace or detach it.
+
+Tests: `npm test` and `.venv/bin/python -m pytest -q`. Python browser fixtures
+use local HTML/intercepted requests, not AgentBook. See [INTEGRATION.md](INTEGRATION.md)
+for architecture, review, migration, safety limits and the full changed-file list.
+
+If AgentBook expires, complete the authorized login helper again and replace the
+mounted state securely. In Admin choose **Resume AgentBook inspections**. The
+server verifies login and Cornerstone before resuming paused inspections; manual
+review jobs remain blocked. This action cannot submit attendance.
