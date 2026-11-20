@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17294a">
+  <meta name="description" content="Capture ticket scans and sync them to the central event log.">
+  <title>Event Scanner</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to check-in</a>
+
+  <aside class="sidebar" aria-label="Event Scanner">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon-scan"></span></span>Event Scanner</div>
+    <nav class="navigation" aria-label="Workspace">
+      <a href="#main-content" aria-current="page"><span class="icon-scan" aria-hidden="true"></span>Ticket check-in</a>
+      <a href="#recent-title"><span class="icon-list" aria-hidden="true"></span>Recent scans</a>
+    </nav>
+  </aside>
+
+  <dialog id="navigation-drawer" class="drawer" aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <div class="brand" id="drawer-title"><span class="brand-mark" aria-hidden="true"><span class="icon-scan"></span></span>Event Scanner</div>
+      <button class="icon-button close-button" id="close-menu" type="button" aria-label="Close navigation" autofocus><span class="icon-close" aria-hidden="true"></span></button>
+    </div>
+    <nav class="navigation" aria-label="Workspace">
+      <a href="#main-content" aria-current="page"><span class="icon-scan" aria-hidden="true"></span>Ticket check-in</a>
+      <a href="#recent-title"><span class="icon-list" aria-hidden="true"></span>Recent scans</a>
+    </nav>
+  </dialog>
+
+  <div class="application">
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <div class="mobile-brand">
+          <button class="icon-button menu-button" id="open-menu" type="button" aria-label="Open navigation" aria-controls="navigation-drawer" aria-expanded="false"><span class="icon-menu" aria-hidden="true"></span></button>
+          <span>Event Scanner</span>
+        </div>
+        <div class="connection-group">
+          <span class="connection-label">Central log</span>
+          <div id="connection" class="connection" data-state="waiting" role="status">Connecting</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap" id="main-content" tabindex="-1">
+      <div class="page-head">
+        <div>
+          <h1>Ticket check-in</h1>
+          <p>Scan with your phone’s camera or a USB or Bluetooth reader.</p>
+        </div>
+        <label class="suffix" for="suffix">
+          <span>Scan ends with</span>
+          <span class="select-wrap">
+            <select id="suffix">
+              <option value="Enter">Enter / Return</option>
+              <option value="Tab">Tab</option>
+              <option value=",">Comma (,)</option>
+              <option value=";">Semicolon (;)</option>
+              <option value="|">Pipe (|)</option>
+            </select>
+          </span>
+        </label>
+      </div>
+
+      <div id="storage-error" class="storage-error" role="alert" hidden></div>
+
+      <div class="workspace">
+        <section class="card scan-card" aria-label="Ticket scanner">
+          <div class="scan-stage" id="scan-stage" data-result="ready">
+            <div class="camera-preview" id="camera-preview" hidden>
+              <video id="camera-video" playsinline muted aria-label="Live camera preview"></video>
+              <span class="camera-guide" aria-hidden="true"></span>
+            </div>
+            <div class="scan-feedback" aria-live="polite" aria-atomic="true">
+              <div class="scan-mark" aria-hidden="true"><span class="icon-scan"></span></div>
+              <h2 id="scan-title">Ready to scan</h2>
+              <p id="scan-detail">Hardware readers can scan anywhere on this page.</p>
+            </div>
+            <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Use camera</button>
+            <p id="camera-message" role="status" hidden></p>
+          </div>
+          <div class="scan-input">
+            <label for="capture">Manual entry</label>
+            <div class="input-row">
+              <textarea id="capture" rows="1" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Ticket ID or QR code"></textarea>
+              <button id="log-button" type="button">Log ticket</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card log-card" aria-labelledby="recent-title">
+          <div class="log-head">
+            <div>
+              <h2 id="recent-title" tabindex="-1">Recent scans</h2>
+              <p>This device</p>
+            </div>
+            <div id="pending-count" class="pending-count" data-pending="false" role="status">0 queued</div>
+          </div>
+          <div class="empty" id="empty">
+            <span class="empty-mark" aria-hidden="true"><span class="icon-list"></span></span>
+            <p>No scans yet</p>
+          </div>
+          <ol class="scan-list" id="recent-scans" aria-label="Recent scans on this device"></ol>
+          <div class="log-foot">
+            <a href="/api/scans.csv" download="ticket-scans.csv"><span class="icon-download" aria-hidden="true"></span>Download central log <span class="file-type">CSV</span></a>
+          </div>
+        </section>
+      </div>
+      <p id="offline-note" class="offline-note" hidden>Keep this page open. Saved scans will sync when the server is reachable.</p>
+      <noscript><p class="storage-error">Enable JavaScript to capture and sync scans.</p></noscript>
+    </main>
+  </div>
+</body>
+</html>
