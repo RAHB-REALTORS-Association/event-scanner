@@ -5,10 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund \
     && install -d -m 0750 -o node -g node /app/data
 
-COPY server.js access.js http.js scans.js attendance.js ./
-COPY public/ ./public/
-
-# Optional inspection runtime stays in the same single-service deployment.
+# Optional AgentBook runtime stays in the same single-service deployment.
 USER root
 COPY agentbook/requirements.txt /tmp/agentbook-requirements.txt
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libatomic1 tini \
@@ -18,7 +15,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
     && chmod -R a+rX /opt/agentbook-browsers \
     && rm -rf /var/lib/apt/lists/* /tmp/agentbook-requirements.txt
 COPY agentbook/ ./agentbook/
-ENV AGENTBOOK_MODE=off AGENTBOOK_PYTHON=/opt/agentbook-venv/bin/python PLAYWRIGHT_BROWSERS_PATH=/opt/agentbook-browsers
+COPY server.js access.js http.js scans.js attendance.js ./
+COPY public/ ./public/
+ENV AGENTBOOK_MODE=off AGENTBOOK_CONFIRM_WRITES=no AGENTBOOK_PYTHON=/opt/agentbook-venv/bin/python PLAYWRIGHT_BROWSERS_PATH=/opt/agentbook-browsers
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/app/data
 USER node
 EXPOSE 3000

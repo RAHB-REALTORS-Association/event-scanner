@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { RequestError } from './http.js';
-import { BATCH_SIZE, isIdentifier } from './public/ticket.js';
+import { BATCH_SIZE, isIdentifier, approvedAttendanceQr } from './public/ticket.js';
 
 const PAGE_SIZE = 50;
 const SORT_COLUMNS = new Map([
@@ -32,7 +32,7 @@ function migrate(db) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const { user_version: version } = db.prepare('PRAGMA user_version').get();
-    if (version < 0 || version > 3) throw new Error('Unsupported scanner database version.');
+    if (version < 0 || version > 4) throw new Error('Unsupported scanner database version.');
     if (version === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS scans (
@@ -65,6 +65,24 @@ function migrate(db) {
         PRAGMA user_version = 3;
       `);
     }
+    if (version < 4) {
+      db.exec(`
+        ALTER TABLE attendance_jobs RENAME TO attendance_jobs_v3;
+        CREATE TABLE attendance_jobs (
+          event_id TEXT NOT NULL, ticket_id TEXT NOT NULL,
+          mode TEXT NOT NULL CHECK(mode IN ('inspect','live')),
+          attempted INTEGER NOT NULL DEFAULT 0 CHECK(attempted IN (0,1)),
+          eligibility_rejected INTEGER NOT NULL DEFAULT 0 CHECK(eligibility_rejected IN (0,1)),
+          status TEXT NOT NULL CHECK(status IN ('queued','processing','inspected','already_present','success','review','session_expired','paused','unsupported')),
+          message TEXT NOT NULL, timings TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, completed_at TEXT,
+          PRIMARY KEY(event_id,ticket_id,mode)
+        ) STRICT;
+        INSERT INTO attendance_jobs(event_id,ticket_id,mode,status,message,timings,created_at,completed_at)
+          SELECT event_id,ticket_id,'inspect',status,message,timings,created_at,completed_at FROM attendance_jobs_v3;
+        DROP TABLE attendance_jobs_v3;
+        PRAGMA user_version=4;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -72,7 +90,7 @@ function migrate(db) {
   }
 }
 
-export function openScans(path, allowedEvents, attendanceMode = 'off') {
+export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEnabledAt = new Date().toISOString() } = {}) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 3000;');
   migrate(db);
@@ -98,7 +116,7 @@ export function openScans(path, allowedEvents, attendanceMode = 'off') {
     const receivedAt = new Date().toISOString();
     db.exec('BEGIN IMMEDIATE');
     try {
-      const results = scans.map(({ id, eventId, ticketId, stationId, scannedAt }) => {
+      const results = scans.map(({ id, eventId, ticketId, stationId, scannedAt, qrUrl }) => {
         const prior = find.get(id);
         if (prior) {
           if (prior.event_id !== eventId || prior.ticket_id !== ticketId ||
@@ -112,11 +130,19 @@ export function openScans(path, allowedEvents, attendanceMode = 'off') {
         if (!allowedEvents.has(eventId)) outcome = 'invalid_event';
         else if (claimed.get(eventId, ticketId)) outcome = 'duplicate';
         insert.run(id, eventId, ticketId, stationId, scannedAt, receivedAt, outcome);
-        if (outcome === 'accepted' && attendanceMode === 'inspect') {
-          const paused=Boolean(db.prepare("SELECT 1 FROM attendance_jobs WHERE status IN ('session_expired','paused') LIMIT 1").get());
-          const supported=/^[0-9]{1,24}$/.test(ticketId);
-          db.prepare('INSERT OR IGNORE INTO attendance_jobs (event_id,ticket_id,status,message,created_at) VALUES (?,?,?,?,?)').run(
-            eventId,ticketId,!supported?'unsupported':paused?'paused':'queued',!supported?'Numeric AgentBook ticket required':paused?'AgentBook session expired — login required':'Waiting for read-only AgentBook inspection',receivedAt);
+        if ((outcome === 'accepted' || (outcome === 'duplicate' && attendanceMode==='live')) && ['inspect','live'].includes(attendanceMode)) {
+          const paused=Boolean(db.prepare("SELECT 1 FROM attendance_jobs WHERE status IN ('session_expired','paused') AND mode=? LIMIT 1").get(attendanceMode));
+          const numeric=/^[0-9]{1,24}$/.test(ticketId);
+          const validQr=approvedAttendanceQr(qrUrl,eventId,ticketId);
+          const fresh=scannedAt>=liveEnabledAt && Date.parse(scannedAt)<=Date.now()+60000;
+          let status=paused?'paused':'queued';
+          let message=paused?'AgentBook session expired — login required':'Waiting for AgentBook '+attendanceMode;
+          if(!numeric || (attendanceMode==='live'&&!validQr)) {status='unsupported';message='Approved full AgentBook QR required for live attendance';}
+          else if(attendanceMode==='live'&&!fresh) {status='review';message='Old offline scan requires manual review; no automatic submission';}
+          db.prepare(`INSERT INTO attendance_jobs (event_id,ticket_id,mode,status,message,created_at,eligibility_rejected) VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(event_id,ticket_id,mode) DO UPDATE SET status=excluded.status,message=excluded.message,created_at=excluded.created_at,eligibility_rejected=0
+            WHERE attendance_jobs.mode='live' AND attendance_jobs.attempted=0 AND attendance_jobs.eligibility_rejected=1 AND excluded.status IN ('queued','paused')`).run(
+            eventId,ticketId,attendanceMode,status,message,receivedAt,attendanceMode==='live'&&(!validQr||!fresh||!numeric)?1:0);
         }
         return { id, outcome };
       });
@@ -175,11 +201,11 @@ export function openScans(path, allowedEvents, attendanceMode = 'off') {
     const rows = db.prepare(`
       SELECT rowid AS sequence, id AS scanId, event_id AS eventId, ticket_id AS ticketId,
         station_id AS stationId, scanned_at AS scannedAt, received_at AS receivedAt, outcome,
-        COALESCE((SELECT status FROM attendance_jobs j WHERE j.event_id=scans.event_id AND j.ticket_id=scans.ticket_id),'off') AS attendanceStatus,
-        COALESCE((SELECT message FROM attendance_jobs j WHERE j.event_id=scans.event_id AND j.ticket_id=scans.ticket_id),'AgentBook not checked') AS attendanceMessage
+        COALESCE((SELECT status FROM attendance_jobs j WHERE j.event_id=scans.event_id AND j.ticket_id=scans.ticket_id AND j.mode=?),'off') AS attendanceStatus,
+        COALESCE((SELECT message FROM attendance_jobs j WHERE j.event_id=scans.event_id AND j.ticket_id=scans.ticket_id AND j.mode=?),'AgentBook not checked') AS attendanceMessage
       FROM scans WHERE ${pagePredicate}
       ORDER BY ${sortColumn} ${direction}, rowid ${direction} LIMIT ?
-    `).all(...values, PAGE_SIZE + 1);
+    `).all(attendanceMode,attendanceMode,...values, PAGE_SIZE + 1);
     const entries = rows.slice(0, PAGE_SIZE);
     return {
       entries, matching, snapshot, summary,
@@ -228,34 +254,35 @@ export function openScans(path, allowedEvents, attendanceMode = 'off') {
     if(!Array.isArray(ids)||ids.length>50||!ids.every(id=>typeof id==='string'&&/^[0-9a-f]{32}$/.test(id)))throw new RequestError(400,'Invalid scan IDs.');
     return ids.map(id=>db.prepare(`SELECT s.id,COALESCE(j.status,'off') AS status,
       COALESCE(j.message,'AgentBook not checked') AS message,j.timings,j.completed_at AS completedAt
-      FROM scans s LEFT JOIN attendance_jobs j ON j.event_id=s.event_id AND j.ticket_id=s.ticket_id WHERE s.id=?`).get(id)).filter(Boolean)
+      FROM scans s LEFT JOIN attendance_jobs j ON j.event_id=s.event_id AND j.ticket_id=s.ticket_id AND j.mode=? WHERE s.id=?`).get(attendanceMode,id)).filter(Boolean)
       .map(row=>({...row,timings:JSON.parse(row.timings??'{}')}));
   }
   function recoverAttendance() {
-    db.prepare("UPDATE attendance_jobs SET status='review',message='Inspection interrupted by restart; manual review required' WHERE status='processing'").run();
+    db.prepare("UPDATE attendance_jobs SET status='review',message='Job interrupted or predates live startup; manual review required' WHERE status='processing' OR (mode='live' AND status IN ('queued','paused','session_expired') AND created_at < ?)").run(liveEnabledAt);
   }
-  function claimAttendance() {
+  function claimAttendance(mode = attendanceMode) {
     db.exec('BEGIN IMMEDIATE');
     try {
-      const paused=db.prepare("SELECT 1 FROM attendance_jobs WHERE status IN ('session_expired','paused') LIMIT 1").get();
-      const job=paused?undefined:db.prepare("SELECT event_id AS eventId,ticket_id AS ticketId FROM attendance_jobs WHERE status='queued' ORDER BY created_at LIMIT 1").get();
-      if(job)db.prepare("UPDATE attendance_jobs SET status='processing',message='Inspecting AgentBook; no submission' WHERE event_id=? AND ticket_id=?").run(job.eventId,job.ticketId);
+      const paused=db.prepare("SELECT 1 FROM attendance_jobs WHERE status IN ('session_expired','paused') AND mode=? LIMIT 1").get(mode);
+      const eligible=[...allowedEvents];
+      const job=paused||!eligible.length?undefined:db.prepare(`SELECT event_id AS eventId,ticket_id AS ticketId,mode,created_at AS createdAt FROM attendance_jobs WHERE status='queued' AND mode=? AND event_id IN (${eligible.map(()=>'?').join(',')}) ORDER BY created_at LIMIT 1`).get(mode,...eligible);
+      if(job)db.prepare("UPDATE attendance_jobs SET status='processing',attempted=CASE mode WHEN 'live' THEN 1 ELSE 0 END,message='Checking AgentBook ticket' WHERE event_id=? AND ticket_id=? AND mode=?").run(job.eventId,job.ticketId,job.mode);
       db.exec('COMMIT');return job;
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
   function finishAttendance(job,result) {
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare('UPDATE attendance_jobs SET status=?,message=?,timings=?,completed_at=? WHERE event_id=? AND ticket_id=? AND status=\'processing\'').run(
-        result.status,result.message,JSON.stringify(result.timings),new Date().toISOString(),job.eventId,job.ticketId);
-      if(result.status==='session_expired')db.prepare("UPDATE attendance_jobs SET status='paused',message='AgentBook session expired — login required' WHERE status='queued'").run();
+      db.prepare('UPDATE attendance_jobs SET status=?,message=?,timings=?,completed_at=?,attempted=? WHERE event_id=? AND ticket_id=? AND mode=? AND status=\'processing\'').run(
+        result.status,result.message,JSON.stringify(result.timings),new Date().toISOString(),result.submissionAttempted?1:0,job.eventId,job.ticketId,job.mode);
+      if(result.sessionExpired||result.status==='session_expired')db.prepare("UPDATE attendance_jobs SET status='paused',message='AgentBook session expired — login required' WHERE status='queued' AND mode=?").run(job.mode);
       db.exec('COMMIT');
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
-  function resumeAttendance() {
+  function resumeAttendance(mode = attendanceMode) {
     // Called only after an authenticated admin request and verified fresh session.
     // review jobs are deliberately excluded from replay.
-    db.prepare("UPDATE attendance_jobs SET status='queued',message='Waiting for read-only AgentBook inspection' WHERE status IN ('session_expired','paused')").run();
+    db.prepare("UPDATE attendance_jobs SET status='queued',message='Waiting for AgentBook job after verified login' WHERE status IN ('session_expired','paused') AND attempted=0 AND mode=?").run(mode);
   }
   return { saveBatch, page, clear, csv, attendanceStatus, recoverAttendance, claimAttendance, finishAttendance, resumeAttendance };
 }

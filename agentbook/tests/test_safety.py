@@ -22,7 +22,7 @@ async def test_live_is_blocked_even_with_write_opt_in(monkeypatch):
     monkeypatch.setenv('AGENTBOOK_CONFIRM_WRITES', 'yes')
     status, message = await w.check_in('https://agentbook.com/app/events/E?mark_present=1', 'live')
     assert status == 'failed'
-    assert 'UI and persisted attendance verification' in message
+    assert 'explicit trusted live mode' in message
 
 
 @pytest.mark.asyncio
@@ -76,3 +76,12 @@ async def test_expired_readback_pauses_session_but_preserves_uncertain_outcome()
     assert status == 'session_expired'
     assert 'uncertain' in message
     submit.click.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_live_event_must_be_server_authorized(monkeypatch):
+    monkeypatch.setenv('AGENTBOOK_MODE','live')
+    monkeypatch.setenv('AGENTBOOK_CONFIRM_WRITES','yes')
+    monkeypatch.setenv('AGENTBOOK_ALLOWED_EVENTS','OTHER')
+    status,message=await w.check_in('https://agentbook.com/app/events/E?mark_present=1','live')
+    assert status=='failed'
+    assert 'not authorized' in message

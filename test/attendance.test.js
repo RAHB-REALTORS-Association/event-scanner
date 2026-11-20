@@ -19,7 +19,7 @@ test('live mode is rejected even with legacy write opt-in',()=>{
  assert.equal(attendanceMode({}),'off');
 });
 test('one canonical inspection across duplicate scans and request replays',async t=>{
- let calls=0;const {scans,worker}=setup(t,'inspect',async()=>{calls++;return {status:'already_present',message:'Independently verified present',timings:{verification_ms:8}}});
+ let calls=0;const {scans,worker}=setup(t,'inspect',async()=>{calls++;return {status:'already_present',persistedVerified:true,message:'Independently verified present',timings:{verification_ms:8}}});
  scans.saveBatch([record('1'),record('2')]);scans.saveBatch([record('1')]);
  await worker.tick();await worker.tick();
  assert.equal(calls,1);
@@ -58,7 +58,7 @@ test('migration from v1 preserves receipts and never enqueues historical scans',
  const scans=openScans(path,new Set(['E']),'inspect');
  assert.equal(scans.page().entries.length,1);assert.equal(scans.claimAttendance(),undefined);
  assert.equal(scans.attendanceStatus([old.id])[0].status,'off');
- const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,3);check.close();
+ const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,4);check.close();
 });
 test('interrupted processing becomes review without replay',async t=>{
  let calls=0;const {scans}=setup(t);scans.saveBatch([record('1')]);assert.ok(scans.claimAttendance());
@@ -112,7 +112,7 @@ for (const history of ['main','integration']) test(`schema v2 ${history} history
  const merged=openScans(path,new Set(['E']),'inspect');
  if(history==='main')assert.equal(merged.saveBatch([old])[0].outcome,'cleared');
  else {assert.equal(merged.attendanceStatus([old.id])[0].status,'review');assert.equal(merged.claimAttendance(),undefined);}
- const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,3);
+ const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,4);
  assert.equal(check.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('attendance_jobs','cleared_scan_ids')").get().n,2);check.close();
 });
 test('clearing capture cannot replay retained attendance jobs',async t=>{

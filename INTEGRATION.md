@@ -1,5 +1,13 @@
 # Cornerstone integration review and handoff
 
+## Current local live-support update
+
+Guarded live add-on support is now implemented per explicit user authorization.
+The user then restricted work to local tests only: no deployment or real attendance
+changes. Defaults stay off/no. Earlier hard-disabled/inspect-only statements below
+are historical integration notes, superseded by the current README live section.
+
+
 ## Delivered boundary
 
 User requested review of teammate event-scanner and combination with the sibling
@@ -186,3 +194,67 @@ Merge verification: 24 Node tests, 54 Python tests, syntax checks, final static
 review, container build and disposable-container smoke all passed. Cold kiosk
 unlock and combined admin filters/attendance UI were also checked with synthetic
 local data. No real attendance writes, production database changes or pushes.
+
+## Guarded live design and validation
+
+- Trusted runtime mode + explicit confirmation + private state are required at
+  Node and Python boundaries. The Python worker also checks the server event list.
+  Client mode fields are ignored. Inspection and session probes force read-only.
+- Schema v4 preserves earlier jobs as inspect, adds immutable mode, attempted flag,
+  eligibility-rejection flag and verified-success status. Canonical identity is
+  event/ticket/mode. No historical job is promoted to live.
+- New live jobs require a matching full approved QR, numeric ticket, current
+  event authorization and timestamp at/after this server startup (not over a
+  minute into the future). Input-rejected never-attempted jobs can accept a fresh
+  valid QR; all other review locks stay immutable.
+- Startup locks old live queued/paused/session-expired jobs to review. Recovery
+  requeues only unattempted paused jobs of the active mode, never uncertain writes.
+  Post-submit expiry stores review and pauses other jobs. Child timeout/crash is
+  conservative review; no automatic submit retry exists.
+- One submit attempt is followed by an independent query-free read, even on click
+  timeout. Both new-success and already-present results require persistence proof.
+- API/client show mode and separate capture/attendance outcomes. Offline full-QR
+  payload is removed after acknowledgment and is not persisted server-side.
+- Node acceptance-to-confirmation timing includes the queue; no click-only SLA.
+
+The local real-HTTP test uses a synthetic child executable to prove one canonical
+job, explicit mode propagation and verified-result persistence without contacting
+AgentBook. Python full-flow tests use fake controls; existing browser fixtures
+exercise actual Playwright navigation timeout/read-back against intercepted local
+pages. They do not certify the vendor's production UI under load. A prior sibling
+controlled write remains historical evidence, not a new deployment validation.
+
+Changed files for this update:
+- `.env.example` — safe opt-in configuration inventory.
+- `AGENTS.md` — authorized local-only live safety rules.
+- `Dockerfile` — explicit safe defaults and reusable dependency layers.
+- `INTEGRATION.md` — design, evidence, limitations and file manifest.
+- `README.md` — local usage and clear mode/recovery semantics.
+- `agentbook/inspect.py` — trusted environment selection and structured verification/attempt proof.
+- `agentbook/tests/test_live_flow.py` — fake full-flow tests for one submission, persisted read-back and expired sessions.
+- `agentbook/tests/test_probe.py` — isolate read-only probe tests from inherited mode configuration.
+- `agentbook/tests/test_safety.py` — explicit live confirmation and event authorization regressions.
+- `agentbook/worker.py` — explicit live/event gates with existing exact-modal and single-attempt verification.
+- `attendance.js` — guarded live child protocol, proof/status handling and queue timing.
+- `public/admin.html` — mode-neutral job recovery label.
+- `public/admin.js` — active-mode recovery handling.
+- `public/app.js` — full-QR forwarding, mode indicator and accurate verified feedback.
+- `public/attendance-ui.js` — verified success label.
+- `public/index.html` — staff mode indicator.
+- `public/kiosk.html` — kiosk mode indicator.
+- `public/storage.js` — discard full QR after queued acknowledgment.
+- `public/ticket.js` — strict matching live-QR validation.
+- `scans.js` — v4 migration, immutable modes and no-replay eligibility locks.
+- `server.js` — trusted mode metadata and mode-aware status/recovery.
+- `test/attendance.test.js` — preserve migration and verified-result expectations under schema v4.
+- `test/live-api.test.js` — synthetic HTTP-to-child integration, canonical deduplication and confirmed timing.
+- `test/live-attendance.test.js` — live gates, immutable modes, migrations, expiry, stale backlog and uncertain locks.
+- `test/ticket.test.js` — strict approved full-QR validation for live eligibility.
+
+Final local verification: 38 Node tests and 58 Python tests passed. The local
+`event-scanner:live-addon-local` image built successfully. Its disposable-container
+smoke passed non-root execution, health/PIN APIs, default off/no attendance,
+receipt persistence across restart and a headless Chromium fixture. No ports were
+published and no real AgentBook calls or deployment changes were made.
+Acceptance-to-confirmation timing is tested with synthetic results; no new real
+check-in speed or production performance claim is established by this validation.

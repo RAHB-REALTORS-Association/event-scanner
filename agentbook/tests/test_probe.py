@@ -29,6 +29,8 @@ async def test_session_probe_verifies_twice_or_stays_blocked(monkeypatch,capsys,
 
 @pytest.mark.asyncio
 async def test_cli_ignores_client_live_mode(monkeypatch,capsys):
+    monkeypatch.delenv('AGENTBOOK_MODE',raising=False)
+    monkeypatch.delenv('AGENTBOOK_CONFIRM_WRITES',raising=False)
     monkeypatch.setattr(cli.sys,'stdin',SimpleNamespace(buffer=io.BytesIO(b'{"eventId":"E","ticketId":"0001","mode":"live"}')))
     check=AsyncMock(return_value=('inspected','NOT submitted'))
     monkeypatch.setattr(cli,'check_in',check)

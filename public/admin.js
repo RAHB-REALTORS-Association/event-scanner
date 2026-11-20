@@ -188,8 +188,8 @@ async function checkAgentbook() {
   if(!session)return;
   try {
     const state=await requestJson('/api/admin/attendance');
-    resumeAgentbook.disabled=state.mode!=='inspect'||state.busy;
-    const messages={checking:'Verifying AgentBook login and Cornerstone…',ready:'AgentBook verified; paused inspections resumed. Review jobs were not replayed.',failed:'AgentBook login/Cornerstone verification failed. Complete authorized login, then try again.'};
+    resumeAgentbook.disabled=state.mode==='off'||state.busy;
+    const messages={checking:'Verifying AgentBook login and Cornerstone…',ready:'AgentBook verified; paused pre-submit jobs resumed. Review jobs were not replayed.',failed:'AgentBook login/Cornerstone verification failed. Complete authorized login, then try again.'};
     if(messages[state.recovery])logMessage.textContent=messages[state.recovery];
   } catch {resumeAgentbook.disabled=true;}
 }

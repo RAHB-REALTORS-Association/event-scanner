@@ -6,7 +6,8 @@ const runtimeKeys = new Set(['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROO
 
 export function attendanceMode(env = process.env) {
   const mode = env.AGENTBOOK_MODE ?? 'off';
-  if (!['off', 'inspect'].includes(mode)) throw new Error('AgentBook live writes are disabled; AGENTBOOK_MODE must be off or inspect.');
+  if (!['off', 'inspect', 'live'].includes(mode)) throw new Error('AGENTBOOK_MODE must be off, inspect or live.');
+  if(mode==='live'&&(env.AGENTBOOK_CONFIRM_WRITES!=='yes'||!env.AGENTBOOK_STORAGE_STATE))throw new Error('Live writes are disabled until explicit opt-in and private state are configured.');
   return mode;
 }
 
@@ -24,12 +25,13 @@ export function stopAdapters() {
   for (const child of activeChildren) terminate(child);
 }
 
-function runPython(module, job, env, { timeoutMs = 150000 } = {}) {
+function runPython(module, job, env, { timeoutMs = 150000, mode = 'inspect' } = {}) {
+  if(mode==='live'&&attendanceMode(env)!=='live')return Promise.resolve(unavailable);
   return new Promise((resolve) => {
     const child = spawn(env.AGENTBOOK_PYTHON || 'python3', ['-m', module], {
       cwd: new URL('.', import.meta.url),
       detached: process.platform !== 'win32',
-      env: { ...Object.fromEntries(Object.entries(env).filter(([key]) => runtimeKeys.has(key))), CHECKIN_MODE: 'inspect', AGENTBOOK_CONFIRM_WRITES: 'no' },
+      env: { ...Object.fromEntries(Object.entries(env).filter(([key]) => runtimeKeys.has(key))), CHECKIN_MODE: mode, AGENTBOOK_MODE: mode, AGENTBOOK_ALLOWED_EVENTS: env.EVENT_IDS??'', AGENTBOOK_CONFIRM_WRITES: mode==='live'?'yes':'no' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     activeChildren.add(child);
@@ -70,25 +72,35 @@ export function runInspection(job, env = process.env, options) {
   return runPython('agentbook.inspect', { eventId: job.eventId, ticketId: job.ticketId }, env, options);
 }
 
+export function runAttendance(job, env = process.env) {
+  return runPython('agentbook.inspect',{eventId:job.eventId,ticketId:job.ticketId},env,{mode:job.mode});
+}
+
 export function runSessionProbe(env = process.env) {
   return runPython('agentbook.probe', {}, env);
 }
 
-export function createAttendance(scans, { mode = 'off', runner = runInspection, probe = runSessionProbe } = {}) {
-  if (!['off', 'inspect'].includes(mode)) throw new Error('AgentBook live writes are disabled.');
+export function createAttendance(scans, { mode = 'off', runner = runAttendance, probe = runSessionProbe } = {}) {
+  if (!['off', 'inspect', 'live'].includes(mode)) throw new Error('AgentBook live writes are disabled.');
   scans.recoverAttendance();
   let busy = false;
   let recovery = 'idle';
   async function tick() {
-    if (mode !== 'inspect' || busy) return;
+    if (mode === 'off' || busy) return;
     busy = true;
     try {
-      const job = scans.claimAttendance();
+      const job = scans.claimAttendance(mode);
       if (!job) return;
+      const started=Date.now();
       let result;
       try { result = await runner(job); } catch { result = { status: 'review' }; }
-      const status = ['inspected', 'already_present', 'session_expired', 'review'].includes(result?.status) ? result.status : 'review';
+      const verifiedSuccess=mode==='live'&&job.mode==='live'&&result?.status==='success'&&result?.persistedVerified===true;
+      const sessionExpired=result?.status==='session_expired';
+      const submissionAttempted=mode==='live'&&result?.submissionAttempted!==false;
+      const status=verifiedSuccess?'success':result?.status==='already_present'&&result?.persistedVerified!==true?'review':sessionExpired&&submissionAttempted?'review':
+        ['inspected','already_present','session_expired','review'].includes(result?.status)?result.status:'review';
       const messages = {
+        success: 'Attendance independently confirmed in AgentBook.',
         inspected: 'Exact ticket modal inspected; attendance was NOT submitted.',
         already_present: 'Independently verified already present in AgentBook.',
         session_expired: 'AgentBook session expired — login required',
@@ -98,21 +110,25 @@ export function createAttendance(scans, { mode = 'off', runner = runInspection, 
       for (const [key, value] of Object.entries(result?.timings ?? {})) {
         if (/^[a-z_]+_ms$/.test(key) && Number.isFinite(value) && value >= 0) timings[key] = value;
       }
-      scans.finishAttendance(job, { status, message: messages[status], timings });
+      if(job.createdAt) {
+        timings.queue_ms=Math.max(0,started-Date.parse(job.createdAt));
+        if(verifiedSuccess)timings.confirmed_ms=Math.max(0,Date.now()-Date.parse(job.createdAt));
+      }
+      scans.finishAttendance(job, { status, message: messages[status], timings, submissionAttempted, sessionExpired });
     } finally { busy = false; }
   }
   async function resume() {
-    if (mode !== 'inspect' || busy) return;
+    if (mode === 'off' || busy) return;
     busy = true;
     recovery = 'checking';
     try {
       const result = await probe();
       if (result?.status === 'session_ready') {
-        scans.resumeAttendance();
+        scans.resumeAttendance(mode);
         recovery = 'ready';
       } else recovery = 'failed';
     } catch { recovery = 'failed'; }
     finally { busy = false; }
   }
-  return { tick, resume, state: () => ({ mode, writesEnabled: false, busy, recovery }) };
+  return { tick, resume, state: () => ({ mode, writesEnabled: mode==='live', busy, recovery }) };
 }

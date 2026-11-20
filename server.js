@@ -67,11 +67,11 @@ const server = createServer(async (request, response) => {
     const [path, query] = (request.url ?? '/').split('?');
     const role = /^\/api\/session\/(operator|admin)$/.exec(path)?.[1];
     if (role && request.method === 'GET') {
-      return json(response, 200, access.requireSession(request, role));
+      return json(response, 200, { ...access.requireSession(request, role), attendanceMode: agentbookMode });
     }
     if (role && request.method === 'POST') {
       const body = await readJson(request, 1024);
-      return json(response, 200, access.unlock(request, response, role, body?.pin));
+      return json(response, 200, { ...access.unlock(request, response, role, body?.pin), attendanceMode: agentbookMode });
     }
     if (role && request.method === 'DELETE') {
       await readJson(request, 1024);
@@ -86,14 +86,14 @@ const server = createServer(async (request, response) => {
       access.requireSession(request,'admin');
       await readJson(request,1024);
       const state=attendance.state();
-      if(state.mode!=='inspect'||state.busy)return json(response,409,{error:'Read-only inspection is disabled or busy.'});
+      if(state.mode==='off'||state.busy)return json(response,409,{error:'Read-only inspection is disabled or busy.'});
       void attendance.resume();
       return json(response,202,attendance.state());
     }
     if(request.method==='POST' && path==='/api/attendance/status') {
       access.requireSession(request,'operator');
       const body=await readJson(request,4096);
-      return json(response,200,{mode:agentbookMode,writesEnabled:false,results:scans.attendanceStatus(body?.ids)});
+      return json(response,200,{mode:agentbookMode,writesEnabled:agentbookMode==='live',results:scans.attendanceStatus(body?.ids)});
     }
     if (request.method === 'POST' && path === '/api/scans') {
       access.requireSession(request, 'operator');

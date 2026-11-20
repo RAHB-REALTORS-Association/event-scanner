@@ -1,7 +1,7 @@
 """Ticket-scoped AgentBook attendance automation.
 
 Inspect mode validates the QR-triggered modal but NEVER submits it.
-Live mode is disabled pending tested instance and persistence verification.
+Live mode requires trusted server configuration and explicit write opt-in.
 Submission support remains single-attempt and never treats a click as success.
 """
 import os
@@ -413,8 +413,10 @@ async def check_in(url: str, mode: str) -> tuple[str, str]:
         event, ticket = extract_ticket(url)
     except CheckinError as exc:
         return "failed", str(exc)
-    if mode == "live":
-        return "failed", "Writes disabled pending tested AgentBook UI and persisted attendance verification"
+    if mode == 'live' and (os.getenv('AGENTBOOK_MODE') != 'live' or os.getenv('AGENTBOOK_CONFIRM_WRITES') != 'yes'):
+        return 'failed', 'Writes disabled: explicit trusted live mode and confirmation required'
+    if mode=='live' and event not in {e.strip() for e in os.getenv('AGENTBOOK_ALLOWED_EVENTS','').split(',') if e.strip()}:
+        return 'failed', 'Live event is not authorized by server configuration'
     state_path = Path(os.getenv("AGENTBOOK_STORAGE_STATE", ""))
     if str(state_path) in ("", ".") or not state_path.is_file():
         return "failed", "Authenticated AgentBook state is missing"
@@ -493,7 +495,8 @@ async def check_in(url: str, mode: str) -> tuple[str, str]:
             finally:
                 await browser.close()
     except SessionExpired:
-        return "session_expired", f"AgentBook session expired — login required. {summary()}"
+        tag='AFTER SUBMIT ATTEMPT — Outcome uncertain. ' if submitted else ''
+        return "session_expired", f"{tag}AgentBook session expired — login required. {summary()}"
     except CheckinError as exc:
         tag = "AFTER SUBMIT ATTEMPT — " if submitted else "BEFORE SUBMIT — "
         return 'review', f'{tag}{exc}. {summary()}'
