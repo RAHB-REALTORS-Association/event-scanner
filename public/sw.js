@@ -1,5 +1,5 @@
 // The server prepends a cache name derived from the deployed application files.
-const SHELL = ['/', '/styles.css', '/app.js', '/storage.js', '/ticket.js', '/camera.js', '/qr-worker.js', '/vendor/jsqr.js', '/session.js'];
+const SHELL = ['/', '/kiosk', '/styles.css', '/app.js', '/storage.js', '/ticket.js', '/camera.js', '/wake-lock.js', '/qr-worker.js', '/vendor/jsqr.js', '/session.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -15,9 +15,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !SHELL.includes(url.pathname)) return;
+  const path = url.pathname.replace(/^\/kiosk-assets\//, '/');
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !SHELL.includes(path)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    return await cache.match(url.pathname) ?? fetch(event.request);
+    return await cache.match(path) ?? fetch(event.request);
   })());
 });

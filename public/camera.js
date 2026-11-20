@@ -13,14 +13,16 @@ function cameraError(error) {
   return 'The camera could not start. Try again.';
 }
 
-export function setupCamera(onScan) {
+export function setupCamera(onScan, { resumeOnVisible = false, onActiveChange = () => {} } = {}) {
   const button = document.querySelector('#camera-button');
   const preview = document.querySelector('#camera-preview');
   const video = document.querySelector('#camera-video');
   const message = document.querySelector('#camera-message');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { willReadFrequently: true });
+  const startLabel = button.textContent;
   let current;
+  let resume = false;
 
   function showMessage(text = '') {
     message.hidden = !text;
@@ -30,6 +32,7 @@ export function setupCamera(onScan) {
   function stop(text) {
     const session = current;
     current = undefined;
+    resume = false;
     if (session) {
       cancelAnimationFrame(session.frame);
       session.worker?.terminate();
@@ -37,8 +40,14 @@ export function setupCamera(onScan) {
       video.srcObject = null;
     }
     preview.hidden = true;
-    button.textContent = 'Use camera';
+    button.textContent = startLabel;
     showMessage(text);
+    onActiveChange(false);
+  }
+
+  function pause() {
+    stop(resumeOnVisible ? 'Camera paused while this page is hidden.' : 'Camera paused. Use the camera again to resume.');
+    resume = resumeOnVisible;
   }
 
   function decodeFrames(session) {
@@ -110,7 +119,7 @@ export function setupCamera(onScan) {
       });
       if (current !== session) return release(stream);
       session.stream = stream;
-      if (document.hidden) return stop('Camera paused. Use the camera again to resume.');
+      if (document.hidden) return pause();
       for (const track of stream.getVideoTracks()) {
         track.addEventListener('ended', () => {
           if (current === session) stop('Camera disconnected. Use the camera again to resume.');
@@ -123,6 +132,7 @@ export function setupCamera(onScan) {
       button.textContent = 'Stop camera';
       showMessage('Center the ticket QR code in the frame.');
       decodeFrames(session);
+      onActiveChange(true);
     } catch (error) {
       if (current === session) stop(cameraError(error));
     }
@@ -134,7 +144,11 @@ export function setupCamera(onScan) {
   });
   window.addEventListener('pagehide', () => stop());
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && current?.stream) stop('Camera paused. Use the camera again to resume.');
+    if (document.hidden && current?.stream) pause();
+    else if (!document.hidden && resume) {
+      resume = false;
+      void start();
+    }
   });
   return stop;
 }

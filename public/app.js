@@ -2,7 +2,9 @@ import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, parseTicket, spli
 import { acknowledgeScans, pendingScans, randomId, saveScans, scanHistory } from './storage.js';
 import { setupCamera } from './camera.js';
 import { bindUnlock, requestJson, sendJson } from './session.js';
+import { setupWakeLock } from './wake-lock.js';
 
+const kiosk = document.body.classList.contains('kiosk');
 const capture = document.querySelector('#capture');
 const suffix = document.querySelector('#suffix');
 const logButton = document.querySelector('#log-button');
@@ -22,21 +24,35 @@ const gate = document.querySelector('#operator-gate');
 const gateMessage = document.querySelector('#operator-pin-message');
 const workspace = document.querySelector('#operator-workspace');
 const offlineSessionKey = 'scanner-offline-session';
-const stopCamera = setupCamera((raw) => submit(raw, true));
+const readyTitle = title.textContent;
+const readyDetail = detail.textContent;
+const kioskFeedback = {
+  queued: ['Ticket received', 'Your scan is saved on this device while it syncs.'],
+  saved: ['You’re checked in', 'You can put your ticket away.'],
+  duplicate: ['Ticket already scanned', 'Ask an attendant if you need help.'],
+  error: ['Check-in needs help', 'Try your event ticket again or ask an attendant.'],
+};
+const cameraOptions = kiosk ? {
+  resumeOnVisible: true,
+  onActiveChange: setupWakeLock(document.querySelector('#wake-lock-status')),
+} : undefined;
+const stopCamera = setupCamera((raw) => submit(raw, true), cameraOptions);
 
-openMenu.addEventListener('click', () => {
-  drawer.showModal();
-  openMenu.setAttribute('aria-expanded', 'true');
-});
-document.querySelector('#close-menu').addEventListener('click', () => drawer.close());
-drawer.addEventListener('click', (event) => {
-  const clickedBackdrop = event.target === drawer && event.clientX >= drawer.getBoundingClientRect().right;
-  if (clickedBackdrop || event.target.closest('a')) drawer.close();
-});
-drawer.addEventListener('close', () => openMenu.setAttribute('aria-expanded', 'false'));
-window.matchMedia('(max-width: 900px)').addEventListener('change', (event) => {
-  if (!event.matches) drawer.close();
-});
+if (drawer) {
+  openMenu.addEventListener('click', () => {
+    drawer.showModal();
+    openMenu.setAttribute('aria-expanded', 'true');
+  });
+  document.querySelector('#close-menu').addEventListener('click', () => drawer.close());
+  drawer.addEventListener('click', (event) => {
+    const clickedBackdrop = event.target === drawer && event.clientX >= drawer.getBoundingClientRect().right;
+    if (clickedBackdrop || event.target.closest('a')) drawer.close();
+  });
+  drawer.addEventListener('close', () => openMenu.setAttribute('aria-expanded', 'false'));
+  window.matchMedia('(max-width: 900px)').addEventListener('change', (event) => {
+    if (!event.matches) drawer.close();
+  });
+}
 
 const unsaved = [];
 let writing = false;
@@ -51,6 +67,7 @@ let latestId;
 let access;
 let stationSuffix;
 let glow;
+let feedbackReset;
 
 try {
   const saved = localStorage.getItem('scan-suffix');
@@ -59,7 +76,7 @@ try {
   // Capture remains available when preferences cannot be stored.
 }
 
-suffix.addEventListener('change', () => {
+suffix?.addEventListener('change', () => {
   stationSuffix = suffix.value;
   try {
     localStorage.setItem('scan-suffix', suffix.value);
@@ -69,6 +86,18 @@ suffix.addEventListener('change', () => {
 });
 
 function feedback(state, headline, message) {
+  if (kiosk) {
+    clearTimeout(feedbackReset);
+    if (state !== 'ready') {
+      [headline, message] = kioskFeedback[state];
+      const shownScan = latestId;
+      feedbackReset = setTimeout(() => {
+        if (latestId !== shownScan) return;
+        latestId = undefined;
+        feedback('ready', readyTitle, readyDetail);
+      }, state === 'queued' ? 7000 : 4000);
+    }
+  }
   const changed = stage.dataset.result !== state || title.textContent !== headline || detail.textContent !== message;
   if (stage.dataset.result !== state) stage.dataset.result = state;
   if (title.textContent !== headline) title.textContent = headline;
@@ -97,7 +126,7 @@ function grantAccess(session) {
   access = session;
   rememberSession(session);
   if (!wasLocked) return;
-  suffix.value = stationSuffix ?? session.defaultSuffix;
+  if (suffix) suffix.value = stationSuffix ?? session.defaultSuffix;
   gate.hidden = true;
   workspace.hidden = false;
   gateMessage.textContent = '';
@@ -110,14 +139,14 @@ function lockAccess(message) {
   rememberSession();
   stopCamera();
   latestId = undefined;
-  capture.value = '';
+  if (capture) capture.value = '';
   discarding = false;
   composing = false;
   workspace.hidden = true;
   gate.hidden = false;
   gateMessage.textContent = message;
   renderConnection('waiting', 'Locked');
-  feedback('ready', 'Ready to scan', 'Hardware readers can scan anywhere on this page.');
+  feedback('ready', readyTitle, readyDetail);
 }
 
 function canScan() {
@@ -179,6 +208,8 @@ function renderRecent() {
   if (pendingCount.textContent !== count) pendingCount.textContent = count;
   pendingCount.dataset.pending = String(pending > 0);
   offlineNote.hidden = connection.dataset.state !== 'offline' || pending === 0;
+  if (kiosk) pendingCount.hidden = pending === 0;
+  if (!list) return;
 
   const rows = recent.map((scan) => {
     const row = document.createElement('li');
@@ -319,7 +350,7 @@ function consume(text) {
 }
 
 // Hardware readers send ordinary key events. Capture them even if a page control has focus.
-window.addEventListener('keydown', (event) => {
+function onHardwareKey(event) {
   if (!canScan() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
       event.isComposing || composing || event.keyCode === 229) return;
   const { key } = event;
@@ -340,27 +371,30 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     consume(capture.value + key);
   }
-}, true);
+}
 
-// Phone keyboards and assistive input can commit a whole value without per-character key events.
-capture.addEventListener('compositionstart', () => { composing = true; });
-capture.addEventListener('compositionend', () => {
-  composing = false;
-  consume(capture.value);
-});
-capture.addEventListener('input', (event) => {
-  if (!event.isComposing && !composing) consume(capture.value);
-});
-window.addEventListener('paste', (event) => {
-  if (!canScan() || event.target === capture || !event.clipboardData) return;
-  event.preventDefault();
-  consume(capture.value + event.clipboardData.getData('text/plain'));
-});
+if (capture) {
+  window.addEventListener('keydown', onHardwareKey, true);
+  // Phone keyboards and assistive input can commit a whole value without per-character key events.
+  capture.addEventListener('compositionstart', () => { composing = true; });
+  capture.addEventListener('compositionend', () => {
+    composing = false;
+    consume(capture.value);
+  });
+  capture.addEventListener('input', (event) => {
+    if (!event.isComposing && !composing) consume(capture.value);
+  });
+  window.addEventListener('paste', (event) => {
+    if (!canScan() || event.target === capture || !event.clipboardData) return;
+    event.preventDefault();
+    consume(capture.value + event.clipboardData.getData('text/plain'));
+  });
 
-logButton.addEventListener('click', () => consume(capture.value + '\n'));
-document.addEventListener('pointerdown', (event) => {
-  if (document.activeElement === capture && !event.target.closest('textarea, select, label, a')) event.preventDefault();
-});
+  logButton.addEventListener('click', () => consume(capture.value + '\n'));
+  document.addEventListener('pointerdown', (event) => {
+    if (document.activeElement === capture && !event.target.closest('textarea, select, label, a')) event.preventDefault();
+  });
+}
 window.addEventListener('beforeunload', (event) => {
   if (!unsaved.length) return;
   event.preventDefault();

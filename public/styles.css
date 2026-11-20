@@ -109,7 +109,7 @@ a { color: inherit; }
 .navigation a[aria-current] { box-shadow: inset 3px 0 var(--accent); }
 .navigation a:focus-visible, .close-button:focus-visible { outline-color: var(--surface); }
 
-.icon-scan, .icon-list, .icon-download, .icon-menu, .icon-close {
+.icon-scan, .icon-list, .icon-kiosk, .icon-download, .icon-menu, .icon-close {
   display: inline-block;
   position: relative;
   width: 18px;
@@ -152,6 +152,21 @@ a { color: inherit; }
   height: 1.5px;
   background: currentColor;
   box-shadow: 0 4px currentColor;
+}
+.icon-kiosk {
+  height: 13px;
+  margin-bottom: 4px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+.icon-kiosk::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: -5px;
+  left: 4px;
+  height: 1.5px;
+  background: currentColor;
 }
 .icon-download {
   height: 13px;
@@ -320,14 +335,14 @@ select {
   background: var(--surface);
 }
 .scan-mark .icon-scan { width: 27px; height: 27px; --stroke: 2px; }
-.scan-stage h2 { color: var(--navy); font-size: 1.5rem; font-weight: 730; letter-spacing: -.025em; }
+.scan-stage :is(h1, h2) { color: var(--navy); font-size: 1.5rem; font-weight: 730; letter-spacing: -.025em; }
 .scan-stage p { color: var(--muted); max-width: 100%; overflow-wrap: anywhere; line-height: 1.5; }
 .scan-stage[data-result="saved"] { background: var(--success-soft); border-color: var(--success-border); --scan-glow: var(--success-glow); }
-.scan-stage[data-result="saved"] :is(h2, .scan-mark) { color: var(--success); border-color: var(--success-border); }
+.scan-stage[data-result="saved"] :is(h1, h2, .scan-mark) { color: var(--success); border-color: var(--success-border); }
 .scan-stage[data-result="duplicate"] { background: var(--warning-soft); border-color: var(--warning-border); --scan-glow: var(--warning-glow); }
-.scan-stage[data-result="duplicate"] :is(h2, .scan-mark) { color: var(--warning); border-color: var(--warning-border); }
+.scan-stage[data-result="duplicate"] :is(h1, h2, .scan-mark) { color: var(--warning); border-color: var(--warning-border); }
 .scan-stage[data-result="error"] { background: var(--danger-soft); border-color: var(--danger-border); --scan-glow: var(--danger-glow); }
-.scan-stage[data-result="error"] :is(h2, .scan-mark) { color: var(--danger); border-color: var(--danger-border); }
+.scan-stage[data-result="error"] :is(h1, h2, .scan-mark) { color: var(--danger); border-color: var(--danger-border); }
 .camera-button {
   min-height: 44px;
   padding: 9px 16px;
@@ -361,6 +376,23 @@ select {
 }
 .scan-stage:has(.camera-preview:not([hidden])) .scan-mark,
 .scan-stage[data-result="ready"]:has(.camera-preview:not([hidden])) #scan-detail { display: none; }
+
+.kiosk-topbar { justify-content: space-between; }
+.kiosk-brand { display: flex; align-items: center; gap: 12px; color: var(--navy); font-weight: 720; }
+.kiosk-main { width: min(880px, calc(100% - 32px)); }
+.kiosk-card .scan-stage { gap: 12px; min-height: 260px; }
+.kiosk-card .scan-stage h1 { font-size: clamp(1.75rem, 4.8vw, 2.75rem); }
+.kiosk-card .camera-preview { height: clamp(180px, 43svh, 420px); }
+.kiosk-card .camera-guide { width: min(60%, 220px); }
+.kiosk-card .scan-stage:not([data-result="ready"]):has(.camera-preview:not([hidden])) #camera-message { display: none; }
+.kiosk-card .scan-stage:has(.camera-preview:not([hidden])) .camera-button {
+  color: var(--accent-hover);
+  background: var(--surface);
+  border-color: var(--control-border);
+  font-size: .875rem;
+}
+.kiosk-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: .875rem; }
+.kiosk-status:has(> :not([hidden])) { margin-top: 12px; }
 
 .scan-input { padding-top: 16px; }
 .scan-input label {

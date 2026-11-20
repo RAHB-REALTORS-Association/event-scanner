@@ -19,18 +19,25 @@ const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents);
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/kiosk', ['kiosk.html', 'text/html; charset=utf-8']],
   ['/admin', ['admin.html', 'text/html; charset=utf-8']],
   ['/admin.js', ['admin.js', 'text/javascript; charset=utf-8']],
   ['/session.js', ['session.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/camera.js', ['camera.js', 'text/javascript; charset=utf-8']],
+  ['/wake-lock.js', ['wake-lock.js', 'text/javascript; charset=utf-8']],
   ['/qr-worker.js', ['qr-worker.js', 'text/javascript; charset=utf-8']],
   ['/vendor/jsqr.js', ['../node_modules/jsqr/dist/jsQR.js', 'text/javascript; charset=utf-8']],
   ['/storage.js', ['storage.js', 'text/javascript; charset=utf-8']],
   ['/ticket.js', ['ticket.js', 'text/javascript; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8']],
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
+
+// Keep kiosk startup compatible with devices still controlled by the previous service worker.
+for (const path of ['/styles.css', '/app.js', '/camera.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js']) {
+  assets.set(`/kiosk-assets${path}`, assets.get(path));
+}
 
 const assetHash = createHash('sha256');
 for (const asset of assets.values()) assetHash.update(asset.body);
@@ -47,7 +54,7 @@ const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
-  response.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+  response.setHeader('Permissions-Policy', 'camera=(self), microphone=(), screen-wake-lock=(self)');
   response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'");
 
   try {
