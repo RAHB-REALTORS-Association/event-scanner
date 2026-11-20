@@ -30,8 +30,9 @@ private sessions, real tickets, screenshots, logs or databases were copied.
 
 ## Persistence and API
 
-SQLite user_version advances transactionally from v1 to v2; legacy v0 first uses
-the existing v1 migration. v2 adds attendance_jobs keyed by event and ticket. An
+SQLite user_version is now v3. The compatibility migration preserves either
+previous v2 shape (main had cleared_scan_ids; integration had attendance_jobs),
+adding only missing tables atomically. attendance_jobs is keyed by event/ticket. An
 accepted new numeric ticket enqueues one inspection in the same capture transaction
 only when inspect mode is explicitly enabled. Duplicate receipts reference the
 same canonical job. Unsupported bare/non-numeric IDs remain valid capture records
@@ -73,7 +74,7 @@ migrations, denied-access tests, privacy and persistent storage. Full production
 conformance is not claimed.
 
 Back up with SQLite's online backup mechanism and test the backup on a copy before
-upgrade. Migration is additive but old scanner releases reject user_version=2.
+upgrade. Migration is additive but old scanner releases reject user_version=3.
 Do not change PRAGMA user_version to force rollback. Rollback needs a verified
 pre-upgrade backup and reconciliation/export of newer receipts; restoring a backup
 can lose newer data. Never detach the production volume to fix a release.
@@ -149,3 +150,39 @@ recorded below when complete.
 Local image tag: event-scanner:agentbook-inspect (unreleased test build only).
 A mounted private session must be readable by container node UID 1000 through
 restricted ownership/ACLs; do not make credentials globally readable to fix access.
+
+## Merge of updated main (6694284)
+
+Combined the three pulled main commits with the previous integration commit
+25fee0d locally on codex/integrate-agentbook-checkin. No push or change to main.
+Preserved kiosk/camera wake lock, admin filters/sorting/column preferences,
+confirmed log clearing and CSV snapshot behavior alongside AgentBook inspection.
+
+Conflict resolution and additional checks:
+- scans.js: monotonic schema3 supports both schema2 histories without deleting
+  scan receipts, cleared-ID tombstones or attendance review locks. Capture clear
+  retains attendance history and moves pending inspections to review.
+- public/log-table.js: AgentBook attendance is a separately selectable column;
+  it is not offered as a server sort the API does not support.
+- public/admin.html and public/admin.js: dynamic table, filters, clear confirmation
+  and verified-session resume coexist. Clear confirmation states attendance is
+  unchanged and review locks remain.
+- public/app.js and public/attendance-ui.js: kiosk/wake-lock behavior is retained;
+  capture alone never claims verified attendance. Identical attendance polls do
+  not postpone the kiosk reset timer.
+- public/sw.js and server.js: both kiosk and attendance assets are cached/served,
+  including /kiosk-assets/attendance-ui.js for a cold kiosk startup.
+- test/attendance.test.js: both schema2 upgrade histories and clear/no-replay tests.
+- test/attendance-ui.test.js (new): fake-clock kiosk reset regression.
+- test/access-and-scans.test.js: cold kiosk module-import graph regression.
+- AGENTS.md and INTEGRATION.md: updated schema and merge handoff.
+
+Main-supplied changes also include access.js, public/camera.js, public/index.html,
+public/kiosk.html, public/styles.css, public/ticket.js, public/wake-lock.js and
+README.md; these are preserved. No AgentBook writes or real-data tests occur in
+the merge validation. Final verification results are recorded at handoff.
+
+Merge verification: 24 Node tests, 54 Python tests, syntax checks, final static
+review, container build and disposable-container smoke all passed. Cold kiosk
+unlock and combined admin filters/attendance UI were also checked with synthetic
+local data. No real attendance writes, production database changes or pushes.

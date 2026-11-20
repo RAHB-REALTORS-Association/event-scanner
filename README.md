@@ -46,9 +46,19 @@ Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session co
 
 The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. With the default `AGENTBOOK_MODE=off`, it does not look the ticket up in AgentBook. Optional inspect mode checks the exact ticket in a verified Cornerstone session; it never submits attendance.
 
+## Self-serve kiosk
+
+Open `/kiosk` over HTTPS, unlock with the operator PIN, then tap **Enable camera** and allow access. Guests hold an AgentBook QR code in the frame. The kiosk shows a brief check-in result before returning to the ready screen. Camera scans use the same event allowlist, offline queue, duplicate handling, and central log as the staffed scanner.
+
+The kiosk requests a screen wake lock while the camera is running. If you switch away and return, it attempts to resume the camera and reacquire the wake lock. **Screen kept awake** confirms the browser granted it. Power-saving settings and older browsers can prevent screen wake lock. **Stop camera** releases the lock.
+
 ## Reconcile attendance
 
 Open **Admin** and enter the admin PIN to view the central log. **Export accepted scans** downloads the scan ID, event ID, ticket ID, station ID, scan time, and server receipt time as CSV. Times are UTC. The central view shows duplicate attempts that reached the server, while the CSV contains the first accepted scan for each ticket and event. When importing the CSV into a spreadsheet, use text for the ID columns to preserve leading zeroes.
+
+Use **All events** to select one or more event IDs and **Hide duplicates** to focus the table on other results. Choose a sort field or select a column heading to sort, and use **Columns** to show optional fields such as Station ID, Scan ID, and Received. The browser remembers the selected columns and sort. Filters apply to the table across every page; the accepted CSV export covers all events.
+
+**Clear log** permanently removes entries from all events and resets duplicate detection for future scans. The confirmation shows the total and requires typing `CLEAR ALL SCANS` and re-entering the admin PIN. If a scan arrives before confirmation, review the updated log before trying again. A retry of a previously recorded scan stays cleared. Scans still waiting to sync on devices can arrive afterward, so wait for **0 queued** on every station if you want a clean cutoff.
 
 Run `npm test` to check QR parsing, suffix handling, PIN permissions, migration, duplicate decisions and CSV output.
 

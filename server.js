@@ -8,6 +8,7 @@ import { attendanceMode, createAttendance, stopAdapters } from './attendance.js'
 import { createAccess } from './access.js';
 import { RequestError, readJson } from './http.js';
 import { openScans } from './scans.js';
+import { CLEAR_LOG_CONFIRMATION } from './public/ticket.js';
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);
@@ -22,12 +23,15 @@ setInterval(()=>attendance.tick().catch(()=>{}),1000).unref();
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/kiosk', ['kiosk.html', 'text/html; charset=utf-8']],
   ['/admin', ['admin.html', 'text/html; charset=utf-8']],
   ['/admin.js', ['admin.js', 'text/javascript; charset=utf-8']],
+  ['/log-table.js', ['log-table.js', 'text/javascript; charset=utf-8']],
   ['/session.js', ['session.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/camera.js', ['camera.js', 'text/javascript; charset=utf-8']],
+  ['/wake-lock.js', ['wake-lock.js', 'text/javascript; charset=utf-8']],
   ['/qr-worker.js', ['qr-worker.js', 'text/javascript; charset=utf-8']],
   ['/vendor/jsqr.js', ['../node_modules/jsqr/dist/jsQR.js', 'text/javascript; charset=utf-8']],
   ['/storage.js', ['storage.js', 'text/javascript; charset=utf-8']],
@@ -35,6 +39,11 @@ const assets = new Map([
   ['/ticket.js', ['ticket.js', 'text/javascript; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8']],
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
+
+// Keep kiosk startup compatible with devices still controlled by the previous service worker.
+for (const path of ['/styles.css', '/app.js', '/camera.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js', '/attendance-ui.js']) {
+  assets.set(`/kiosk-assets${path}`, assets.get(path));
+}
 
 const assetHash = createHash('sha256');
 for (const asset of assets.values()) assetHash.update(asset.body);
@@ -51,7 +60,7 @@ const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
-  response.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+  response.setHeader('Permissions-Policy', 'camera=(self), microphone=(), screen-wake-lock=(self)');
   response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'");
 
   try {
@@ -93,7 +102,17 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && path === '/api/admin/scans') {
       access.requireSession(request, 'admin');
-      return json(response, 200, scans.page(new URLSearchParams(query).get('before')));
+      return json(response, 200, scans.page(new URLSearchParams(query)));
+    }
+    if (request.method === 'DELETE' && path === '/api/admin/scans') {
+      access.requireSession(request, 'admin');
+      const body = await readJson(request, 1024);
+      access.requireSession(request, 'admin');
+      if (body?.confirmation !== CLEAR_LOG_CONFIRMATION) {
+        throw new RequestError(400, `Type ${CLEAR_LOG_CONFIRMATION} to confirm.`);
+      }
+      access.verifyPin(response, 'admin', body.pin, 403);
+      return json(response, 200, scans.clear(body.latestId));
     }
     if (request.method === 'GET' && path === '/api/status') {
       return json(response, 200, { ok: true });

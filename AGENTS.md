@@ -18,7 +18,7 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
   pauses jobs durably. No automatic replay of old scans during upgrade.
 - Never print/copy tokens, cookies, full QR URLs, attendee details or session JSON.
   Do not copy sibling private state, .env files, diagnostics or databases.
-- DATA_DIR/scans.sqlite schema v2 stores capture separately from attendance jobs.
+- DATA_DIR/scans.sqlite schema v3 stores capture separately from attendance jobs.
   Test migrations from supported older versions and preserve existing records.
 - Synthetic preview data and local fixtures only unless a real inspection or
   controlled test is explicitly authorized. Do not deploy or push without scope.

@@ -35,17 +35,55 @@
           <button id="resume-agentbook" class="secondary-button" type="button" disabled>Resume AgentBook inspections</button>
           <button id="refresh-log" class="secondary-button" type="button">Refresh</button>
           <a class="secondary-button" href="/api/scans.csv" download="ticket-scans.csv"><span class="icon-download" aria-hidden="true"></span>Export accepted scans</a>
+          <button id="clear-log" class="danger-button" type="button" disabled>Clear log</button>
+        </div>
+      </div>
+      <div class="admin-toolbar" role="group" aria-label="Scan log view">
+        <div class="admin-filter-group">
+          <details class="admin-popover" id="events-menu">
+            <summary class="secondary-button"><span id="event-filter-label">All events</span><span class="filter-chevron" aria-hidden="true"></span></summary>
+            <div class="filter-popup">
+              <div class="filter-popup-head"><strong>Event IDs</strong><button type="button" id="reset-events" class="text-button">Show all</button></div>
+              <div id="event-options" role="group" aria-label="Event IDs"></div>
+            </div>
+          </details>
+          <label class="checkbox-control"><input id="hide-duplicates" type="checkbox">Hide duplicates</label>
+        </div>
+        <div class="admin-filter-group">
+          <label class="sort-control" for="log-sort">Sort by <span class="select-wrap"><select id="log-sort"></select></span></label>
+          <button class="secondary-button" id="log-direction" type="button">Descending</button>
+          <details class="admin-popover" id="columns-menu">
+            <summary class="secondary-button">Columns<span class="filter-chevron" aria-hidden="true"></span></summary>
+            <div class="filter-popup" id="column-options" role="group" aria-label="Visible columns"></div>
+          </details>
         </div>
       </div>
       <p id="admin-log-message" role="status"></p>
-      <div class="card table-wrap">
+      <p id="log-count" class="log-count" role="status" hidden></p>
+      <div class="card table-wrap" tabindex="0" role="region" aria-label="Central scan results">
         <table class="admin-table">
-          <thead><tr><th scope="col">Ticket ID</th><th scope="col">Event ID</th><th scope="col">Scanned</th><th scope="col">Result</th><th scope="col">AgentBook attendance</th></tr></thead>
+          <thead><tr id="log-headings"></tr></thead>
           <tbody id="central-scans"></tbody>
         </table>
       </div>
-      <button id="older-scans" class="secondary-button" type="button" hidden>Show older scans</button>
+      <button id="older-scans" class="secondary-button" type="button" hidden>Show more scans</button>
     </section>
+    <dialog id="clear-dialog" class="card confirm-dialog" aria-labelledby="clear-title" aria-describedby="clear-description">
+      <h2 id="clear-title">Clear the central scan log?</h2>
+      <p id="clear-description"></p>
+      <p>Scans waiting to sync on a device can still arrive afterward.</p>
+      <form id="clear-form" method="post">
+        <label for="clear-phrase">Type <strong id="clear-confirmation"></strong> to confirm</label>
+        <input id="clear-phrase" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <label for="clear-pin">Re-enter the admin PIN</label>
+        <input id="clear-pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6,32}" maxlength="32" required>
+        <p id="clear-message" class="pin-message" role="alert"></p>
+        <div class="confirm-actions">
+          <button id="cancel-clear" class="secondary-button" type="button" autofocus>Cancel</button>
+          <button id="confirm-clear" class="danger-button danger-solid" type="submit" disabled>Permanently clear log</button>
+        </div>
+      </form>
+    </dialog>
     <noscript><p class="storage-error">Enable JavaScript to unlock the central log.</p></noscript>
   </main>
 </body>

@@ -56,9 +56,9 @@ test('migration from v1 preserves receipts and never enqueues historical scans',
  CREATE UNIQUE INDEX scans_accepted_ticket ON scans(event_id,ticket_id) WHERE outcome='accepted'; PRAGMA user_version=1;`);
  const old=record('1');db.prepare('INSERT INTO scans VALUES(?,?,?,?,?,?,?)').run(old.id,old.eventId,old.ticketId,old.stationId,old.scannedAt,old.scannedAt,'accepted');db.close();
  const scans=openScans(path,new Set(['E']),'inspect');
- assert.equal(scans.page(null).entries.length,1);assert.equal(scans.claimAttendance(),undefined);
+ assert.equal(scans.page().entries.length,1);assert.equal(scans.claimAttendance(),undefined);
  assert.equal(scans.attendanceStatus([old.id])[0].status,'off');
- const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,2);check.close();
+ const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,3);check.close();
 });
 test('interrupted processing becomes review without replay',async t=>{
  let calls=0;const {scans}=setup(t);scans.saveBatch([record('1')]);assert.ok(scans.claimAttendance());
@@ -101,4 +101,24 @@ test('bridge does not give operator or admin PINs to the Python process',async t
  writeFileSync(executable,"#!/usr/bin/env node\nconsole.log(JSON.stringify({status:'inspected',hasPin:Boolean(process.env.OPERATOR_PIN||process.env.ADMIN_PIN),mode:process.env.CHECKIN_MODE,writes:process.env.AGENTBOOK_CONFIRM_WRITES}));");chmodSync(executable,0o755);
  const result=await runInspection({eventId:'E',ticketId:'0001'},{...process.env,AGENTBOOK_PYTHON:executable,OPERATOR_PIN:'synthetic',ADMIN_PIN:'synthetic',CHECKIN_MODE:'live',AGENTBOOK_CONFIRM_WRITES:'yes'});
  assert.equal(result.hasPin,false);assert.equal(result.mode,'inspect');assert.equal(result.writes,'no');
+});
+
+for (const history of ['main','integration']) test(`schema v2 ${history} history upgrades without losing safety state`,t=>{
+ const dir=mkdtempSync(join(tmpdir(),'merge-schema-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const path=join(dir,'scans.sqlite');
+ const prior=openScans(path,new Set(['E']),'inspect');const old=record('1');prior.saveBatch([old]);
+ if(history==='main')prior.clear(old.id);
+ else {const job=prior.claimAttendance();prior.finishAttendance(job,{status:'review',message:'uncertain',timings:{}});}
+ const db=new DatabaseSync(path);db.exec(`DROP TABLE ${history==='main'?'attendance_jobs':'cleared_scan_ids'}; PRAGMA user_version=2;`);db.close();
+ const merged=openScans(path,new Set(['E']),'inspect');
+ if(history==='main')assert.equal(merged.saveBatch([old])[0].outcome,'cleared');
+ else {assert.equal(merged.attendanceStatus([old.id])[0].status,'review');assert.equal(merged.claimAttendance(),undefined);}
+ const check=new DatabaseSync(path);assert.equal(check.prepare('PRAGMA user_version').get().user_version,3);
+ assert.equal(check.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('attendance_jobs','cleared_scan_ids')").get().n,2);check.close();
+});
+test('clearing capture cannot replay retained attendance jobs',async t=>{
+ let calls=0;const {scans,worker}=setup(t,'inspect',async()=>{calls++;});const old=record('1');scans.saveBatch([old]);
+ scans.clear(old.id);await worker.tick();assert.equal(calls,0);
+ assert.equal(scans.saveBatch([old])[0].outcome,'cleared');
+ const fresh=record('2');scans.saveBatch([fresh]);await worker.tick();assert.equal(calls,0);
+ assert.equal(scans.attendanceStatus([fresh.id])[0].status,'review');
 });

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17294a">
+  <meta name="description" content="Self-serve ticket check-in.">
+  <title>Self-serve check-in | Event Scanner</title>
+  <link rel="stylesheet" href="/kiosk-assets/styles.css">
+  <script type="module" src="/kiosk-assets/app.js"></script>
+</head>
+<body class="kiosk">
+  <header class="topbar">
+    <div class="wrap topbar-inner kiosk-topbar">
+      <div class="kiosk-brand"><span class="brand-mark" aria-hidden="true"><span class="icon-scan"></span></span>Event check-in</div>
+      <div id="connection" class="connection" data-state="waiting" role="status">Locked</div>
+    </div>
+  </header>
+
+  <main class="wrap kiosk-main">
+    <section id="operator-gate" class="card pin-card" aria-labelledby="operator-gate-title">
+      <h1 id="operator-gate-title">Unlock kiosk</h1>
+      <p>Staff can enter the operator PIN to start self-serve check-in.</p>
+      <form id="operator-pin-form" method="post">
+        <label for="operator-pin">Operator PIN</label>
+        <div class="input-row">
+          <input id="operator-pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6,32}" maxlength="32" required>
+          <button class="camera-button" type="submit">Unlock</button>
+        </div>
+      </form>
+      <p id="operator-pin-message" class="pin-message" role="status"></p>
+    </section>
+
+    <section id="operator-workspace" class="card scan-card kiosk-card" aria-label="Self-serve check-in" hidden>
+      <div id="storage-error" class="storage-error" role="alert" hidden></div>
+      <div class="scan-stage" id="scan-stage" data-result="ready">
+        <div class="camera-preview" id="camera-preview" hidden>
+          <video id="camera-video" playsinline muted aria-label="Live camera preview"></video>
+          <span class="camera-guide" aria-hidden="true"></span>
+        </div>
+        <div class="scan-feedback" aria-live="polite" aria-atomic="true">
+          <div class="scan-mark" aria-hidden="true"><span class="icon-scan"></span></div>
+          <h1 id="scan-title">Scan your ticket</h1>
+          <p id="scan-detail">Enable the camera to start check-in.</p>
+        </div>
+        <p id="camera-message" role="status" hidden></p>
+        <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Enable camera</button>
+      </div>
+      <div class="kiosk-status">
+        <div id="wake-lock-status" role="status" hidden></div>
+        <div id="pending-count" class="pending-count" data-pending="false" role="status" hidden>0 queued</div>
+      </div>
+      <p id="offline-note" class="offline-note" hidden>Scans are saved on this device and will sync when the connection returns.</p>
+    </section>
+    <noscript><p class="storage-error">Enable JavaScript to unlock the kiosk.</p></noscript>
+  </main>
+</body>
+</html>

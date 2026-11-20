@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { openScans } from '../scans.js';
 
 const OPERATOR_PIN = '013729';
 const ADMIN_PIN = '94602817';
@@ -55,6 +56,9 @@ async function start(t) {
 
 test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV', { timeout: 15000 }, async (t) => {
   const request = await start(t);
+  assert.equal((await request('/kiosk')).status,200);
+  const kioskModule=await request('/kiosk-assets/app.js').then(r=>r.text());
+  for(const [,file] of kioskModule.matchAll(/from ['"]\.\/([^'"]+)['"]/g))assert.equal((await request('/kiosk-assets/'+file)).status,200,`Missing kiosk dependency ${file}`);
   const unlock = (role, pin, headers) => request(`/api/session/${role}`, { method: 'POST', body: { pin }, headers });
   const submit = (scans, cookie) => request('/api/scans', { method: 'POST', body: { scans }, cookie });
   const first = scan(3, 'TEST-A', '0002');
@@ -117,6 +121,14 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:['bad']},cookie:operatorCookie})).status,400);
   assert.equal(central.entries.filter((row) => row.outcome === 'duplicate').length, 3);
   assert.equal(central.entries.filter((row) => row.outcome === 'invalid_event').length, 1);
+  const filtered = await request('/api/admin/scans?hideDuplicates=1&event=TEST-B&sort=ticketId&direction=asc',
+    { cookie: adminCookie }).then((result) => result.json());
+  assert.deepEqual(filtered.entries.map(({ scanId, stationId }) => ({ scanId, stationId })), [
+    { scanId: otherEvent.id, stationId: otherEvent.stationId },
+  ]);
+  assert.equal(filtered.matching, 1);
+  assert.equal(filtered.summary.total, 7);
+  assert.equal((await request('/api/admin/scans?sort=missing', { cookie: adminCookie })).status, 400);
 
   const more = Array.from({ length: 50 }, (_, index) => scan(index + 20, 'TEST-A', String(index + 100)));
   assert.equal((await submit(more, operatorCookie)).status, 200);
@@ -134,4 +146,102 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   for (let index = 0; index < 11; index++) assert.equal((await unlock('admin', OPERATOR_PIN)).status, 401);
   assert.equal((await unlock('admin', ADMIN_PIN)).status, 429);
   assert.equal((await request('/api/session/operator', { cookie: operatorCookie })).status, 200);
+});
+
+test('clearing requires fresh confirmation and preserves newer and unsynced scans', { timeout: 15000 }, async (t) => {
+  const request = await start(t);
+  async function unlock(role, pin) {
+    const response = await request(`/api/session/${role}`, { method: 'POST', body: { pin } });
+    assert.equal(response.status, 200);
+    return response.headers.get('set-cookie').split(';')[0];
+  }
+  const admin = await unlock('admin', ADMIN_PIN);
+  const operator = await unlock('operator', OPERATOR_PIN);
+  const readLog = async () => {
+    const response = await request('/api/admin/scans', { cookie: admin });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const clear = (cookie, body) => request('/api/admin/scans', { method: 'DELETE', cookie, body });
+  const submit = (scans) => request('/api/scans', { method: 'POST', body: { scans }, cookie: operator });
+  const initial = await readLog();
+  assert.deepEqual(initial.summary, { total: 2, latestId: scan(2).id });
+  const confirmation = { confirmation: 'CLEAR ALL SCANS', pin: ADMIN_PIN, latestId: initial.summary.latestId };
+  assert.equal((await clear(undefined, confirmation)).status, 401);
+  assert.equal((await clear(operator, confirmation)).status, 401);
+  assert.equal((await clear(admin, { ...confirmation, confirmation: 'CLEAR' })).status, 400);
+  assert.equal((await clear(admin, { ...confirmation, pin: OPERATOR_PIN })).status, 403);
+  assert.equal((await readLog()).summary.total, 2);
+
+  const synced = scan(3, 'TEST-A', '0002');
+  assert.equal((await submit([synced])).status, 200);
+  assert.equal((await clear(admin, confirmation)).status, 409);
+  assert.equal((await readLog()).summary.total, 3);
+
+  const current = { ...confirmation, latestId: synced.id };
+  const cleared = await clear(admin, current);
+  assert.equal(cleared.status, 200);
+  assert.deepEqual(await cleared.json(), { deleted: 3 });
+  assert.deepEqual((await readLog()).summary, { total: 0, latestId: null });
+  const csv = await request('/api/scans.csv', { cookie: admin }).then((response) => response.text());
+  assert.equal(csv.trimEnd().split('\r\n').length, 1);
+
+  const newScan = scan(4, 'TEST-A', '0001');
+  const pending = scan(5, 'TEST-A', '0003');
+  const response = await submit([synced, newScan, pending]);
+  assert.deepEqual((await response.json()).results.map(({ outcome }) => outcome), ['cleared', 'accepted', 'accepted']);
+  assert.equal((await clear(admin, current)).status, 409);
+  assert.equal((await readLog()).summary.total, 2);
+});
+
+test('an export already reading the log keeps its snapshot across a clear', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'scanner-clear-export-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = openScans(join(dir, 'scans.sqlite'), new Set(['TEST-A']));
+  store.saveBatch([scan(1), scan(2, 'TEST-A', '0002')]);
+  const exportRows = store.csv();
+  assert.match(exportRows.next().value, /^scan_id,/);
+  assert.match(exportRows.next().value, /,TEST-A,0001,/);
+  assert.deepEqual(store.clear(scan(2).id), { deleted: 2 });
+  store.saveBatch([scan(3, 'TEST-A', '0003')]);
+  assert.match(exportRows.next().value, /,TEST-A,0002,/);
+  assert.equal(exportRows.next().done, true);
+  assert.match([...store.csv()].at(-1), /,TEST-A,0003,/);
+});
+
+test('admin query filters and sorts before paging and keeps the same snapshot', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'scanner-log-query-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = openScans(join(dir, 'scans.sqlite'), new Set(['TEST-A', 'TEST-B']));
+  const accepted = Array.from({ length: 54 }, (_, i) => scan(i + 1, 'TEST-A', String(54 - i).padStart(4, '0')));
+  store.saveBatch(accepted.slice(0, 50));
+  store.saveBatch([...accepted.slice(50), scan(55, 'TEST-B'), scan(56, 'TEST-A'), scan(57, null)]);
+  const query = new URLSearchParams('event=TEST-A&hideDuplicates=1&sort=ticketId&direction=asc');
+  const page = store.page(query);
+  assert.equal(page.matching, 54);
+  assert.equal(page.summary.total, 57);
+  assert.deepEqual(page.eventIds, ['TEST-A', 'TEST-B', null]);
+  assert.equal(page.entries.length, 50);
+  assert.equal(page.entries[0].ticketId, '0001');
+  assert.equal(page.entries.at(-1).ticketId, '0050');
+
+  store.saveBatch([scan(58, 'TEST-A', '0055')]);
+  query.set('before', page.before);
+  query.set('snapshot', page.snapshot);
+  const following = store.page(query);
+  assert.deepEqual(following.entries.map(({ ticketId }) => ticketId), ['0051', '0052', '0053', '0054']);
+  assert.equal(following.matching, 54);
+  assert.equal(following.before, null);
+  assert.equal(following.summary.total, 58);
+
+  const mixed = store.page(new URLSearchParams('event=TEST-B&event=&sort=eventId&direction=asc'));
+  assert.deepEqual(mixed.entries.map(({ eventId }) => eventId), [null, 'TEST-B']);
+  const tied = new URLSearchParams('event=TEST-A&hideDuplicates=1&sort=scannedAt&direction=desc');
+  const firstTied = store.page(tied);
+  tied.set('before', firstTied.before);
+  tied.set('snapshot', firstTied.snapshot);
+  assert.equal(new Set([...firstTied.entries, ...store.page(tied).entries].map(({ scanId }) => scanId)).size, 55);
+
+  store.clear(following.summary.latestId);
+  assert.throws(() => store.page(query), { status: 409 });
 });

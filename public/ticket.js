@@ -1,9 +1,11 @@
 export const MAX_SCAN_LENGTH = 2048;
 export const BATCH_SIZE = 50;
+export const CLEAR_LOG_CONFIRMATION = 'CLEAR ALL SCANS';
 export const SCAN_OUTCOMES = Object.freeze({
   accepted: 'Logged',
   duplicate: 'Duplicate',
   invalid_event: 'Wrong event',
+  cleared: 'Cleared',
 });
 
 export const SUFFIXES = new Map([
