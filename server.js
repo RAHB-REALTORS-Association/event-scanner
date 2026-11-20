@@ -22,6 +22,7 @@ const assets = new Map([
   ['/kiosk', ['kiosk.html', 'text/html; charset=utf-8']],
   ['/admin', ['admin.html', 'text/html; charset=utf-8']],
   ['/admin.js', ['admin.js', 'text/javascript; charset=utf-8']],
+  ['/log-table.js', ['log-table.js', 'text/javascript; charset=utf-8']],
   ['/session.js', ['session.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
@@ -79,7 +80,7 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && path === '/api/admin/scans') {
       access.requireSession(request, 'admin');
-      return json(response, 200, scans.page(new URLSearchParams(query).get('before')));
+      return json(response, 200, scans.page(new URLSearchParams(query)));
     }
     if (request.method === 'DELETE' && path === '/api/admin/scans') {
       access.requireSession(request, 'admin');

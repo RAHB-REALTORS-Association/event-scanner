@@ -1,11 +1,11 @@
 import { bindUnlock, requestJson, sendJson } from './session.js';
-import { CLEAR_LOG_CONFIRMATION, SCAN_OUTCOMES } from './ticket.js';
+import { CLEAR_LOG_CONFIRMATION } from './ticket.js';
+import { setupLogTable } from './log-table.js';
 
 const gate = document.querySelector('#admin-gate');
 const gateMessage = document.querySelector('#admin-pin-message');
 const log = document.querySelector('#admin-log');
 const logMessage = document.querySelector('#admin-log-message');
-const rows = document.querySelector('#central-scans');
 const older = document.querySelector('#older-scans');
 const lock = document.querySelector('#admin-lock');
 const refresh = document.querySelector('#refresh-log');
@@ -18,14 +18,23 @@ const clearDescription = document.querySelector('#clear-description');
 const clearMessage = document.querySelector('#clear-message');
 const cancelClear = document.querySelector('#cancel-clear');
 const confirmClear = document.querySelector('#confirm-clear');
-const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const numberFormat = new Intl.NumberFormat();
 let session;
 let before;
+let snapshot;
 let summary;
 let clearTarget;
 let loading = false;
 let clearing = false;
+let requestId = 0;
+const table = setupLogTable(() => {
+  before = null;
+  snapshot = null;
+  summary = undefined;
+  older.hidden = true;
+  table.clear();
+  void load();
+});
 
 document.querySelector('#clear-confirmation').textContent = CLEAR_LOG_CONFIRMATION;
 
@@ -36,58 +45,57 @@ function entryCount(total) {
 function showGate(message = '') {
   session = undefined;
   before = null;
+  snapshot = null;
   summary = undefined;
+  requestId++;
+  loading = false;
   clearButton.disabled = true;
   clearDialog.close();
-  rows.replaceChildren();
+  table.clear(true);
   log.hidden = true;
   lock.hidden = true;
   gate.hidden = false;
   gateMessage.textContent = message;
 }
 
-function append({ ticketId, eventId, scannedAt, outcome }) {
-  const row = rows.insertRow();
-  row.insertCell().textContent = ticketId;
-  row.cells[0].className = 'ticket-value';
-  row.insertCell().textContent = eventId ?? 'Unassigned';
-  row.insertCell().textContent = dateTime.format(new Date(scannedAt));
-  const badge = document.createElement('span');
-  badge.className = 'row-state';
-  badge.dataset.outcome = outcome;
-  badge.textContent = SCAN_OUTCOMES[outcome];
-  row.insertCell().append(badge);
-}
-
 async function load(cursor = null, notice = '') {
-  if (!session || loading) return;
+  if (!session || (loading && cursor !== null)) return;
   const active = session;
+  const id = ++requestId;
+  const isCurrent = () => session === active && requestId === id;
+  const query = table.query();
+  if (cursor !== null) {
+    query.set('before', cursor);
+    query.set('snapshot', snapshot);
+  }
   loading = true;
   refresh.disabled = true;
   older.disabled = true;
   clearButton.disabled = true;
   logMessage.textContent = 'Loading scans…';
   try {
-    const page = await requestJson('/api/admin/scans' + (cursor === null ? '' : `?before=${cursor}`));
-    if (session !== active) return;
+    const page = await requestJson(`/api/admin/scans?${query}`);
+    if (!isCurrent()) return;
     if (cursor === null) {
-      rows.replaceChildren();
       summary = page.summary;
+      snapshot = page.snapshot;
     }
-    for (const scan of page.entries) append(scan);
+    table.show(page, cursor !== null);
     before = page.before;
     older.hidden = before === null;
-    logMessage.textContent = notice || (rows.rows.length ? '' : 'No scans yet.');
+    logMessage.textContent = notice || (page.matching ? '' : (page.summary.total ? 'No scans match these filters.' : 'No scans yet.'));
   } catch (error) {
-    if (session !== active) return;
+    if (!isCurrent()) return;
     if (error.status === 401 || error.status === 503) showGate(error.message);
+    else if (error.status === 409 && cursor !== null) void load(null, error.message);
     else logMessage.textContent = 'Could not load scans. Try refreshing the log.';
   } finally {
-    loading = false;
-    refresh.disabled = false;
-    older.disabled = false;
-    clearButton.disabled = !session || !summary?.total;
-    if (session && session !== active) void load();
+    if (isCurrent()) {
+      loading = false;
+      refresh.disabled = false;
+      older.disabled = false;
+      clearButton.disabled = !summary?.total;
+    }
   }
 }
 

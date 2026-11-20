@@ -535,10 +535,67 @@ button:disabled { cursor: default; opacity: .62; }
 .admin-home:hover { color: var(--accent-hover); }
 .admin-page-head { align-items: center; }
 .admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+.admin-filter-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sort-control, .checkbox-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .875rem;
+  font-weight: 650;
+}
+.sort-control select { min-width: 124px; }
+.checkbox-control { min-height: 44px; padding: 0 10px; cursor: pointer; }
+.checkbox-control input, .filter-popup input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.admin-popover { position: relative; }
+.admin-popover > summary { list-style: none; cursor: pointer; }
+.admin-popover > summary::-webkit-details-marker { display: none; }
+.filter-chevron { width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.filter-popup {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  min-width: 198px;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 32px));
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 6px;
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+#columns-menu .filter-popup { inset-inline: auto 0; }
+.filter-popup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px; }
+.filter-popup label { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.filter-popup label:hover { background: var(--canvas); }
+.filter-popup label input { flex: none; }
+#event-options { padding: 2px 0; }
+.text-button { padding: 4px 0; min-height: 32px; color: var(--accent-hover); background: transparent; border: 0; font-size: .8125rem; font-weight: 650; }
+.text-button:hover:enabled { text-decoration: underline; }
+.log-count { color: var(--muted); margin-bottom: 10px; font-size: .875rem; }
 .table-wrap { overflow: auto; }
 .admin-table { width: 100%; border-collapse: collapse; text-align: left; }
-.admin-table :is(td, th) { padding: 12px 16px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.admin-table th { color: var(--muted); background: var(--canvas); font-size: .875rem; }
+.admin-table :is(td, th) { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.admin-table th { color: var(--muted); background: var(--canvas); font-size: .875rem; white-space: nowrap; }
+.sort-heading { padding: 0; border: 0; color: inherit; background: transparent; text-align: left; font-weight: 700; }
+.sort-heading:hover, .admin-table [aria-sort] { color: var(--accent-hover); }
+.admin-table [aria-sort] .sort-heading::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.admin-table [aria-sort="ascending"] .sort-heading::after { transform: rotate(225deg); vertical-align: -1px; }
+.admin-table td:is([data-column="eventId"], [data-column="ticketId"]) { max-width: 30ch; overflow-wrap: anywhere; }
+.admin-table td:is([data-column="stationId"], [data-column="scanId"]) { white-space: nowrap; }
+.admin-table time { display: inline-flex; flex-wrap: wrap; gap: 2px 5px; white-space: nowrap; }
 .admin-table tbody tr:last-child td { border-bottom: 0; }
 #admin-log-message { margin-bottom: 12px; color: var(--muted); }
 #older-scans { margin-top: 16px; }
@@ -581,7 +638,12 @@ button:disabled { cursor: default; opacity: .62; }
   .log-card { min-height: 260px; }
   .connection-label { display: none; }
   .admin-page-head { align-items: start; }
+  .admin-filter-group { width: 100%; }
+  .admin-filter-group:last-child { align-items: end; }
+  .sort-control { display: grid; gap: 4px; }
+  #columns-menu { margin-inline-start: auto; }
   .admin-table :is(td, th) { padding: 8px; font-size: .8125rem; }
+  .admin-table time { display: grid; }
 }
 @media (max-width: 360px) {
   .wrap { width: calc(100% - 24px); }

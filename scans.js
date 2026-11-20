@@ -3,6 +3,16 @@ import { RequestError } from './http.js';
 import { BATCH_SIZE, isIdentifier } from './public/ticket.js';
 
 const PAGE_SIZE = 50;
+const SORT_COLUMNS = new Map([
+  ['sequence', 'rowid'],
+  ['ticketId', 'ticket_id'],
+  ['eventId', "COALESCE(event_id, '')"],
+  ['scannedAt', 'scanned_at'],
+  ['receivedAt', 'received_at'],
+  ['stationId', 'station_id'],
+  ['scanId', 'id'],
+  ['outcome', "CASE outcome WHEN 'duplicate' THEN 0 WHEN 'accepted' THEN 1 ELSE 2 END"],
+]);
 
 function isScanId(value) {
   return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
@@ -70,11 +80,8 @@ export function openScans(path, allowedEvents) {
     (SELECT id FROM scans ORDER BY rowid DESC LIMIT 1) AS latestId`);
   const rememberClearedIds = db.prepare('INSERT INTO cleared_scan_ids SELECT id FROM scans');
   const deleteLog = db.prepare('DELETE FROM scans');
-  const selectPage = db.prepare(`
-    SELECT rowid AS sequence, event_id AS eventId, ticket_id AS ticketId, station_id AS stationId,
-      scanned_at AS scannedAt, received_at AS receivedAt, outcome
-    FROM scans WHERE rowid < ? ORDER BY rowid DESC LIMIT ?
-  `);
+  const locateScan = db.prepare('SELECT rowid AS sequence FROM scans WHERE id = ?');
+  const listEvents = db.prepare('SELECT DISTINCT event_id AS id FROM scans ORDER BY event_id IS NULL, event_id');
 
   function saveBatch(scans) {
     if (!Array.isArray(scans) || scans.length === 0 || scans.length > BATCH_SIZE || !scans.every(validScan)) {
@@ -107,14 +114,62 @@ export function openScans(path, allowedEvents) {
     }
   }
 
-  function page(before) {
-    if (before !== null && (!/^\d+$/.test(before) || !Number.isSafeInteger(Number(before)) || Number(before) < 1)) {
+  function page(params = new URLSearchParams()) {
+    const before = params.get('before');
+    const cursor = Number(before);
+    if (before !== null && (!/^\d+$/.test(before) || !Number.isSafeInteger(cursor) || cursor < 1)) {
       throw new RequestError(400, 'Invalid scan cursor.');
     }
-    const rows = selectPage.all(before === null ? Number.MAX_SAFE_INTEGER : Number(before), PAGE_SIZE + 1);
-    const more = rows.length > PAGE_SIZE;
+    const sortColumn = SORT_COLUMNS.get(params.get('sort') ?? 'sequence');
+    const direction = params.get('direction') ?? 'desc';
+    if (!sortColumn || !['asc', 'desc'].includes(direction)) throw new RequestError(400, 'Invalid scan sort.');
+    const selectedEvents = [...new Set(params.getAll('event'))];
+    if (selectedEvents.some((id) => id !== '' && !isIdentifier(id))) throw new RequestError(400, 'Invalid event ID filter.');
+    const hideDuplicates = params.get('hideDuplicates');
+    if (hideDuplicates !== null && !['0', '1'].includes(hideDuplicates)) throw new RequestError(400, 'Invalid duplicate filter.');
+
+    const summary = logSummary.get();
+    const requestedSnapshot = params.get('snapshot');
+    if (requestedSnapshot !== null && !isScanId(requestedSnapshot)) throw new RequestError(400, 'Invalid scan snapshot.');
+    const snapshot = requestedSnapshot ?? summary.latestId;
+    const lastSequence = snapshot ? locateScan.get(snapshot)?.sequence : 0;
+    if (lastSequence === undefined) throw new RequestError(409, 'The log was cleared. Refresh to see the current entries.');
+    const conditions = ['rowid <= ?'];
+    const values = [lastSequence];
+    if (hideDuplicates === '1') conditions.push("outcome <> 'duplicate'");
+    if (selectedEvents.length) {
+      const eventConditions = [];
+      const ids = selectedEvents.filter(Boolean);
+      if (ids.length) {
+        eventConditions.push(`event_id IN (${ids.map(() => '?').join(', ')})`);
+        values.push(...ids);
+      }
+      if (selectedEvents.includes('')) eventConditions.push('event_id IS NULL');
+      conditions.push(`(${eventConditions.join(' OR ')})`);
+    }
+    const predicate = conditions.join(' AND ');
+    const { matching } = db.prepare(`SELECT COUNT(*) AS matching FROM scans WHERE ${predicate}`).get(...values);
+
+    let pagePredicate = predicate;
+    if (before !== null) {
+      const edge = db.prepare(`SELECT ${sortColumn} AS value FROM scans WHERE rowid = ? AND ${predicate}`).get(cursor, ...values);
+      if (!edge) throw new RequestError(409, 'The scan list changed. Refresh to see the current entries.');
+      const compare = direction === 'asc' ? '>' : '<';
+      pagePredicate += ` AND (${sortColumn}, rowid) ${compare} (?, ?)`;
+      values.push(edge.value, cursor);
+    }
+    const rows = db.prepare(`
+      SELECT rowid AS sequence, id AS scanId, event_id AS eventId, ticket_id AS ticketId,
+        station_id AS stationId, scanned_at AS scannedAt, received_at AS receivedAt, outcome
+      FROM scans WHERE ${pagePredicate}
+      ORDER BY ${sortColumn} ${direction}, rowid ${direction} LIMIT ?
+    `).all(...values, PAGE_SIZE + 1);
     const entries = rows.slice(0, PAGE_SIZE);
-    return { entries, before: more ? entries.at(-1).sequence : null, summary: logSummary.get() };
+    return {
+      entries, matching, snapshot, summary,
+      before: rows.length > PAGE_SIZE ? entries.at(-1).sequence : null,
+      eventIds: listEvents.all().map(({ id }) => id),
+    };
   }
 
   function clear(expectedLatestId) {
