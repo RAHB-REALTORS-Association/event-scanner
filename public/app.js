@@ -171,6 +171,7 @@ function renderRecent() {
     if (scan.pending) feedback('queued', 'Scan queued', message);
     else if (scan.outcome === 'duplicate') feedback('duplicate', 'Ticket already logged', message);
     else if (scan.outcome === 'invalid_event') feedback('error', 'Event not allowed', message);
+    else if (scan.outcome === 'cleared') feedback('error', 'Scan was cleared from the log', message);
     else feedback('saved', 'Ticket logged', message);
     break;
   }

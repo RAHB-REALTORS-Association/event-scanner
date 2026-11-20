@@ -71,7 +71,7 @@ export function createAccess(env = process.env) {
     return { expiresAt: session.expiresAt, ...config.settings };
   }
 
-  function unlock(request, response, role, pin) {
+  function verifyPin(response, role, pin, failureStatus = 401) {
     const config = roles.get(role);
     if (!config.secret) throw new RequestError(503, 'Access is awaiting server configuration.');
     const now = Date.now();
@@ -82,8 +82,14 @@ export function createAccess(env = process.env) {
     }
     if (typeof pin !== 'string' || !PIN_PATTERN.test(pin) || !timingSafeEqual(config.secret, digest(pin))) {
       config.failures.push(now);
-      throw new RequestError(401, 'Incorrect PIN.');
+      throw new RequestError(failureStatus, 'Incorrect PIN.');
     }
+    return config;
+  }
+
+  function unlock(request, response, role, pin) {
+    const config = verifyPin(response, role, pin);
+    const now = Date.now();
     for (const [key, session] of sessions) {
       if (session.expiresAt <= now) sessions.delete(key);
     }
@@ -104,5 +110,5 @@ export function createAccess(env = process.env) {
     response.setHeader('Set-Cookie', cookie(config, '', 0));
   }
 
-  return { allowedEvents: new Set(eventIds), requireSession, unlock, lock };
+  return { allowedEvents: new Set(eventIds), requireSession, verifyPin, unlock, lock };
 }

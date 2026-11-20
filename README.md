@@ -50,6 +50,8 @@ The app extracts the event ID and `mark_present` ticket ID from AgentBook event 
 
 Open **Admin** and enter the admin PIN to view the central log. **Export accepted scans** downloads the scan ID, event ID, ticket ID, station ID, scan time, and server receipt time as CSV. Times are UTC. The central view shows duplicate attempts that reached the server, while the CSV contains the first accepted scan for each ticket and event. When importing the CSV into a spreadsheet, use text for the ID columns to preserve leading zeroes.
 
+**Clear log** permanently removes entries from all events and resets duplicate detection for future scans. The confirmation shows the total and requires typing `CLEAR ALL SCANS` and re-entering the admin PIN. If a scan arrives before confirmation, review the updated log before trying again. A retry of a previously recorded scan stays cleared. Scans still waiting to sync on devices can arrive afterward, so wait for **0 queued** on every station if you want a clean cutoff.
+
 Run `npm test` to check QR parsing, suffix handling, PIN permissions, migration, duplicate decisions and CSV output.
 
 ## Deploy with Coolify

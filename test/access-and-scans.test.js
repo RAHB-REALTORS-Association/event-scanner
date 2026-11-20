@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { openScans } from '../scans.js';
 
 const OPERATOR_PIN = '013729';
 const ADMIN_PIN = '94602817';
@@ -122,4 +123,65 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   for (let index = 0; index < 11; index++) assert.equal((await unlock('admin', OPERATOR_PIN)).status, 401);
   assert.equal((await unlock('admin', ADMIN_PIN)).status, 429);
   assert.equal((await request('/api/session/operator', { cookie: operatorCookie })).status, 200);
+});
+
+test('clearing requires fresh confirmation and preserves newer and unsynced scans', { timeout: 15000 }, async (t) => {
+  const request = await start(t);
+  async function unlock(role, pin) {
+    const response = await request(`/api/session/${role}`, { method: 'POST', body: { pin } });
+    assert.equal(response.status, 200);
+    return response.headers.get('set-cookie').split(';')[0];
+  }
+  const admin = await unlock('admin', ADMIN_PIN);
+  const operator = await unlock('operator', OPERATOR_PIN);
+  const readLog = async () => {
+    const response = await request('/api/admin/scans', { cookie: admin });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const clear = (cookie, body) => request('/api/admin/scans', { method: 'DELETE', cookie, body });
+  const submit = (scans) => request('/api/scans', { method: 'POST', body: { scans }, cookie: operator });
+  const initial = await readLog();
+  assert.deepEqual(initial.summary, { total: 2, latestId: scan(2).id });
+  const confirmation = { confirmation: 'CLEAR ALL SCANS', pin: ADMIN_PIN, latestId: initial.summary.latestId };
+  assert.equal((await clear(undefined, confirmation)).status, 401);
+  assert.equal((await clear(operator, confirmation)).status, 401);
+  assert.equal((await clear(admin, { ...confirmation, confirmation: 'CLEAR' })).status, 400);
+  assert.equal((await clear(admin, { ...confirmation, pin: OPERATOR_PIN })).status, 403);
+  assert.equal((await readLog()).summary.total, 2);
+
+  const synced = scan(3, 'TEST-A', '0002');
+  assert.equal((await submit([synced])).status, 200);
+  assert.equal((await clear(admin, confirmation)).status, 409);
+  assert.equal((await readLog()).summary.total, 3);
+
+  const current = { ...confirmation, latestId: synced.id };
+  const cleared = await clear(admin, current);
+  assert.equal(cleared.status, 200);
+  assert.deepEqual(await cleared.json(), { deleted: 3 });
+  assert.deepEqual((await readLog()).summary, { total: 0, latestId: null });
+  const csv = await request('/api/scans.csv', { cookie: admin }).then((response) => response.text());
+  assert.equal(csv.trimEnd().split('\r\n').length, 1);
+
+  const newScan = scan(4, 'TEST-A', '0001');
+  const pending = scan(5, 'TEST-A', '0003');
+  const response = await submit([synced, newScan, pending]);
+  assert.deepEqual((await response.json()).results.map(({ outcome }) => outcome), ['cleared', 'accepted', 'accepted']);
+  assert.equal((await clear(admin, current)).status, 409);
+  assert.equal((await readLog()).summary.total, 2);
+});
+
+test('an export already reading the log keeps its snapshot across a clear', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'scanner-clear-export-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = openScans(join(dir, 'scans.sqlite'), new Set(['TEST-A']));
+  store.saveBatch([scan(1), scan(2, 'TEST-A', '0002')]);
+  const exportRows = store.csv();
+  assert.match(exportRows.next().value, /^scan_id,/);
+  assert.match(exportRows.next().value, /,TEST-A,0001,/);
+  assert.deepEqual(store.clear(scan(2).id), { deleted: 2 });
+  store.saveBatch([scan(3, 'TEST-A', '0003')]);
+  assert.match(exportRows.next().value, /,TEST-A,0002,/);
+  assert.equal(exportRows.next().done, true);
+  assert.match([...store.csv()].at(-1), /,TEST-A,0003,/);
 });

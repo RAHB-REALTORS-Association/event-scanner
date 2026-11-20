@@ -34,6 +34,7 @@
         <div class="admin-actions">
           <button id="refresh-log" class="secondary-button" type="button">Refresh</button>
           <a class="secondary-button" href="/api/scans.csv" download="ticket-scans.csv"><span class="icon-download" aria-hidden="true"></span>Export accepted scans</a>
+          <button id="clear-log" class="danger-button" type="button" disabled>Clear log</button>
         </div>
       </div>
       <p id="admin-log-message" role="status"></p>
@@ -45,6 +46,22 @@
       </div>
       <button id="older-scans" class="secondary-button" type="button" hidden>Show older scans</button>
     </section>
+    <dialog id="clear-dialog" class="card confirm-dialog" aria-labelledby="clear-title" aria-describedby="clear-description">
+      <h2 id="clear-title">Clear the central scan log?</h2>
+      <p id="clear-description"></p>
+      <p>Scans waiting to sync on a device can still arrive afterward.</p>
+      <form id="clear-form" method="post">
+        <label for="clear-phrase">Type <strong id="clear-confirmation"></strong> to confirm</label>
+        <input id="clear-phrase" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <label for="clear-pin">Re-enter the admin PIN</label>
+        <input id="clear-pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6,32}" maxlength="32" required>
+        <p id="clear-message" class="pin-message" role="alert"></p>
+        <div class="confirm-actions">
+          <button id="cancel-clear" class="secondary-button" type="button" autofocus>Cancel</button>
+          <button id="confirm-clear" class="danger-button danger-solid" type="submit" disabled>Permanently clear log</button>
+        </div>
+      </form>
+    </dialog>
     <noscript><p class="storage-error">Enable JavaScript to unlock the central log.</p></noscript>
   </main>
 </body>

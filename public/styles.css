@@ -236,7 +236,7 @@ a { color: inherit; }
   border-color: var(--warning-border);
   background: var(--warning-soft);
 }
-.row-state[data-outcome="invalid_event"] { color: var(--danger); border-color: var(--danger-border); background: var(--danger-soft); }
+.row-state:is([data-outcome="invalid_event"], [data-outcome="cleared"]) { color: var(--danger); border-color: var(--danger-border); background: var(--danger-soft); }
 .admin-link { color: var(--accent-hover); font-size: .875rem; font-weight: 650; padding: 10px 0 10px 6px; text-decoration: none; }
 .admin-link:hover { text-decoration: underline; }
 
@@ -423,7 +423,7 @@ textarea::placeholder { color: var(--muted); }
 .scan-list li + li { border-top: 1px solid var(--border); }
 .ticket-value { font: 650 .9375rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
 .scan-meta { font-size: .8125rem; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
-.secondary-button {
+.secondary-button, .danger-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -439,7 +439,11 @@ textarea::placeholder { color: var(--muted); }
   font-weight: 650;
 }
 .secondary-button:hover { background: var(--accent-soft); }
-button:disabled { cursor: wait; opacity: .62; }
+.danger-button { color: var(--danger); border-color: var(--danger-border); }
+.danger-button:hover:not(:disabled) { background: var(--danger-soft); }
+.danger-solid { color: var(--surface); background: var(--danger); border-color: var(--danger); }
+.danger-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 85%, var(--navy-strong)); }
+button:disabled { cursor: default; opacity: .62; }
 .offline-note, .storage-error { color: var(--warning); line-height: 1.5; }
 .offline-note { margin-top: 16px; }
 .storage-error {
@@ -483,7 +487,7 @@ button:disabled { cursor: wait; opacity: .62; }
 .pin-card > p { margin-top: 8px; color: var(--muted); line-height: 1.5; }
 .pin-card form { display: grid; gap: 8px; margin-top: 20px; }
 .pin-card label { font-size: .875rem; font-weight: 650; }
-.pin-card input {
+.pin-card input, .confirm-dialog input {
   min-width: 0;
   flex: 1;
   min-height: 44px;
@@ -492,7 +496,7 @@ button:disabled { cursor: wait; opacity: .62; }
   border-radius: var(--radius-control);
   font: inherit;
 }
-.pin-card .pin-message { color: var(--danger); }
+.pin-message { color: var(--danger); }
 .pin-message:empty, #admin-log-message:empty { display: none; }
 .admin-topbar { justify-content: space-between; }
 .admin-home { font-weight: 720; text-decoration: none; }
@@ -506,6 +510,21 @@ button:disabled { cursor: wait; opacity: .62; }
 .admin-table tbody tr:last-child td { border-bottom: 0; }
 #admin-log-message { margin-bottom: 12px; color: var(--muted); }
 #older-scans { margin-top: 16px; }
+
+.confirm-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 24px;
+  color: var(--text);
+}
+.confirm-dialog::backdrop { background: rgb(16 30 54 / 50%); }
+.confirm-dialog h2 { font-size: 1.25rem; letter-spacing: -.02em; }
+.confirm-dialog > p { margin-top: 8px; color: var(--muted); line-height: 1.5; }
+.confirm-dialog form { display: grid; gap: 8px; margin-top: 18px; }
+.confirm-dialog label { font-size: .875rem; font-weight: 650; }
+.confirm-dialog input + label { margin-top: 4px; }
+.confirm-dialog input { width: 100%; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 @media (max-width: 1100px) {
   .wrap { width: calc(100% - 40px); }

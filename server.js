@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { createAccess } from './access.js';
 import { RequestError, readJson } from './http.js';
 import { openScans } from './scans.js';
+import { CLEAR_LOG_CONFIRMATION } from './public/ticket.js';
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);
@@ -72,6 +73,16 @@ const server = createServer(async (request, response) => {
     if (request.method === 'GET' && path === '/api/admin/scans') {
       access.requireSession(request, 'admin');
       return json(response, 200, scans.page(new URLSearchParams(query).get('before')));
+    }
+    if (request.method === 'DELETE' && path === '/api/admin/scans') {
+      access.requireSession(request, 'admin');
+      const body = await readJson(request, 1024);
+      access.requireSession(request, 'admin');
+      if (body?.confirmation !== CLEAR_LOG_CONFIRMATION) {
+        throw new RequestError(400, `Type ${CLEAR_LOG_CONFIRMATION} to confirm.`);
+      }
+      access.verifyPin(response, 'admin', body.pin, 403);
+      return json(response, 200, scans.clear(body.latestId));
     }
     if (request.method === 'GET' && path === '/api/status') {
       return json(response, 200, { ok: true });
