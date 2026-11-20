@@ -8,38 +8,56 @@ Use Node.js 22.13 or later.
 
 ```sh
 npm ci
-npm start
+cp .env.example .env
+# Fill in the PINs and EVENT_IDS before starting.
+node --env-file=.env server.js
 ```
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
 ## Connect check-in stations
 
-Run one server and open the same server URL on each station. `HOST` defaults to `127.0.0.1`, `PORT` defaults to `3000`, and `DATA_DIR` defaults to `./data`. Keep `DATA_DIR` on persistent storage. Configure HTTPS at the reverse proxy so phones can reopen the page after losing connectivity. The scanner and CSV export use a trusted-network setup without staff logins, so restrict access to the event network.
+Run one server and open the same HTTPS URL on each station. Unlock it with the operator PIN while connected. The station can queue scans offline until its session expires and will sync them when it reconnects. The first load and first unlock need a connection. Server restarts require stations to unlock again when they reconnect.
 
-For a shared Wi-Fi test, start the app with `HOST=0.0.0.0 npm start` and open the server computer’s LAN address on each device. An already open page queues scans over plain HTTP as well. Reopening the app offline requires HTTPS or localhost and an initial successful load.
+## Environment variables
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `OPERATOR_PIN` | Operator unlock PIN, 6–32 digits. Keep leading zeroes. | Required to scan |
+| `ADMIN_PIN` | Separate admin unlock PIN, 6–32 digits. | Required to view or export central data |
+| `EVENT_IDS` | Comma-separated list of allowed AgentBook event IDs. | Required to scan |
+| `DEFAULT_EVENT_ID` | Assigns bare ticket IDs to this allowed event. With multiple events and no default, scan the full event URL. | The sole allowed event, if there is one |
+| `DEFAULT_SCAN_SUFFIX` | Default scanner terminator. Use `Enter`, `Tab`, `,`, `;`, or `\|`. A station can override it. | `Enter` |
+| `OPERATOR_SESSION_HOURS` | Operator session length, 1–72 hours. | `12` |
+| `ADMIN_SESSION_MINUTES` | Admin session length, 1–240 minutes. | `30` |
+| `HOST` | Bind address. | `127.0.0.1` locally, `0.0.0.0` in Docker |
+| `PORT` | Server port. | `3000` |
+| `DATA_DIR` | SQLite directory. | `./data` locally, `/app/data` in Docker |
+
+Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session cookies are HTTPS-only. PIN attempts are throttled separately for operator and admin access.
 
 ## Scan tickets
 
-- **Phone camera:** Open the scanner over HTTPS, tap **Use camera**, and allow camera access. Center a ticket QR code in the frame. A code held in view logs once. Move it out of view before scanning it again. Video frames are decoded on the device; the server receives ticket records only.
+- **Phone camera:** Open the scanner over HTTPS, tap **Use camera**, and allow camera access. Center an AgentBook event QR code in the frame. A code held in view triggers one attempt. Video frames are decoded on the device; the server receives ticket records only.
 - **USB or Bluetooth reader:** Set the reader to send **Enter / Return** after each scan, or select **Tab**, **Comma**, **Semicolon**, or **Pipe** under **Scan ends with** to match the reader. Hardware readers work anywhere on the active scanner page.
 - **Manual entry:** Enter a ticket ID or paste an AgentBook QR URL, then choose **Log ticket**.
 
-**Scan saved on device** means the scan is queued in the browser. **Ticket logged** means the server has acknowledged it. The app retries automatically while open and when reopened. Wait for **0 queued** on each station before exporting the final log.
+**Scan queued** means the scan is stored on the device. **Ticket logged** means the server accepted it. **Ticket already logged** means that ticket already has an accepted scan for this event. If two offline stations scan the same ticket, the first scan to sync is accepted. **Event not allowed** means the code is outside the configured event list. Wait for **0 queued** on each station before exporting the final log.
 
-The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Plain ticket IDs are accepted with the event column left blank. The app reads the QR payload locally and uses the shared log for later attendance reconciliation.
+The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. It does not look the ticket up in AgentBook.
 
 ## Reconcile attendance
 
-**Download central log** exports the scan ID, event ID, ticket ID, station ID, scan time, and server receipt time as CSV. Times are UTC. A retry of the same recorded scan appears once. Scanning the same ticket again creates another row so staff can see each scan. When importing the CSV into a spreadsheet, use text for the ID columns to preserve leading zeroes.
+Open **Admin** and enter the admin PIN to view the central log. **Export accepted scans** downloads the scan ID, event ID, ticket ID, station ID, scan time, and server receipt time as CSV. Times are UTC. The central view shows duplicate attempts that reached the server, while the CSV contains the first accepted scan for each ticket and event. When importing the CSV into a spreadsheet, use text for the ID columns to preserve leading zeroes.
 
-Run `npm test` to check QR parsing and suffix handling.
+Run `npm test` to check QR parsing, suffix handling, PIN permissions, migration, duplicate decisions and CSV output.
 
 ## Deploy with Coolify
 
 1. Connect the private GitHub repository using the organization's GitHub App or a read-only repository deploy key. Select the **Dockerfile** build pack and expose container port `3000` to the Coolify proxy.
 2. Attach a persistent volume at `/app/data` before the first deployment. Use a single replica. For a host bind mount, make the directory writable by container user `node` (UID `1000`). Keep the volume attached across releases.
-3. Configure an HTTPS hostname and restrict the app and CSV endpoint to the event team through a trusted network or an access policy at the proxy. Open the hostname directly on phones so the browser can ask for camera permission.
-4. Use `/api/status` for the health check. After deploying, verify the certificate and health response, then scan a test ticket from a phone and confirm it appears in the central CSV.
+3. Set `OPERATOR_PIN`, `ADMIN_PIN` and `EVENT_IDS` as **Runtime Variables**. Keep **Build Variable** off for both PINs. To change the active events or PINs, update the runtime variables and redeploy.
+4. Configure an HTTPS hostname. Open the hostname directly on phones so the browser can ask for camera permission.
+5. Use `/api/status` for the health check. After deploying, verify the certificate and health response, then scan a test ticket from a phone and confirm it appears in the admin log.
 
 Coolify starts with a separate central log. Drain any queued LAN-preview scans before switching URLs and export that preview's CSV if you need its records for reconciliation.

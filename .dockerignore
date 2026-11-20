@@ -2,5 +2,8 @@
 !package.json
 !package-lock.json
 !server.js
+!access.js
+!http.js
+!scans.js
 !public/
 !public/**

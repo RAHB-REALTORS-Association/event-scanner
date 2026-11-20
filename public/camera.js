@@ -136,4 +136,5 @@ export function setupCamera(onScan) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && current?.stream) stop('Camera paused. Use the camera again to resume.');
   });
+  return stop;
 }

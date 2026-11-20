@@ -1,6 +1,7 @@
-import { BATCH_SIZE, MAX_SCAN_LENGTH, SUFFIXES, parseTicket, splitScans } from './ticket.js';
+import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, parseTicket, splitScans } from './ticket.js';
 import { acknowledgeScans, pendingScans, randomId, saveScans, scanHistory } from './storage.js';
 import { setupCamera } from './camera.js';
+import { bindUnlock, requestJson, sendJson } from './session.js';
 
 const capture = document.querySelector('#capture');
 const suffix = document.querySelector('#suffix');
@@ -17,6 +18,11 @@ const storageError = document.querySelector('#storage-error');
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const drawer = document.querySelector('#navigation-drawer');
 const openMenu = document.querySelector('#open-menu');
+const gate = document.querySelector('#operator-gate');
+const gateMessage = document.querySelector('#operator-pin-message');
+const workspace = document.querySelector('#operator-workspace');
+const offlineSessionKey = 'scanner-offline-session';
+const stopCamera = setupCamera((raw) => submit(raw, true));
 
 openMenu.addEventListener('click', () => {
   drawer.showModal();
@@ -42,15 +48,19 @@ let readFailed = false;
 let pending = 0;
 let recent = [];
 let latestId;
+let access;
+let stationSuffix;
+let glow;
 
 try {
   const saved = localStorage.getItem('scan-suffix');
-  if (SUFFIXES.has(saved)) suffix.value = saved;
+  if (SUFFIXES.has(saved)) stationSuffix = saved;
 } catch {
   // Capture remains available when preferences cannot be stored.
 }
 
 suffix.addEventListener('change', () => {
+  stationSuffix = suffix.value;
   try {
     localStorage.setItem('scan-suffix', suffix.value);
   } catch {
@@ -59,9 +69,84 @@ suffix.addEventListener('change', () => {
 });
 
 function feedback(state, headline, message) {
+  const changed = stage.dataset.result !== state || title.textContent !== headline || detail.textContent !== message;
   if (stage.dataset.result !== state) stage.dataset.result = state;
   if (title.textContent !== headline) title.textContent = headline;
   if (detail.textContent !== message) detail.textContent = message;
+  if (changed) glow?.cancel();
+  if (['saved', 'duplicate', 'error'].includes(state) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    glow?.cancel();
+    glow = stage.animate([
+      { boxShadow: '0 0 0 5px var(--scan-glow), 0 0 22px var(--scan-glow)' },
+      { boxShadow: '0 0 0 0 transparent, 0 0 0 transparent' },
+    ], { duration: 560, easing: 'ease-out' });
+  }
+}
+
+function rememberSession(session) {
+  try {
+    if (session) localStorage.setItem(offlineSessionKey, JSON.stringify(session));
+    else localStorage.removeItem(offlineSessionKey);
+  } catch {
+    // The current page can still operate offline.
+  }
+}
+
+function grantAccess(session) {
+  const wasLocked = !access;
+  access = session;
+  rememberSession(session);
+  if (!wasLocked) return;
+  suffix.value = stationSuffix ?? session.defaultSuffix;
+  gate.hidden = true;
+  workspace.hidden = false;
+  gateMessage.textContent = '';
+  renderConnection('waiting', 'Connecting');
+  reconcile();
+}
+
+function lockAccess(message) {
+  access = undefined;
+  rememberSession();
+  stopCamera();
+  latestId = undefined;
+  capture.value = '';
+  discarding = false;
+  composing = false;
+  workspace.hidden = true;
+  gate.hidden = false;
+  gateMessage.textContent = message;
+  renderConnection('waiting', 'Locked');
+  feedback('ready', 'Ready to scan', 'Hardware readers can scan anywhere on this page.');
+}
+
+function canScan() {
+  if (access && access.expiresAt <= Date.now()) lockAccess('The operator session expired. Enter the PIN to resume.');
+  return Boolean(access);
+}
+
+async function resumeAccess() {
+  try {
+    const session = await requestJson('/api/session/operator');
+    if (!access) grantAccess(session);
+  } catch (error) {
+    if (access) return;
+    if (error.status === 401 || error.status === 503) {
+      lockAccess(error.status === 503 ? error.message : '');
+      return;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(offlineSessionKey));
+      if (saved?.expiresAt > Date.now() && Array.isArray(saved.eventIds) && SUFFIXES.has(saved.defaultSuffix)) {
+        grantAccess(saved);
+        return;
+      }
+    } catch {
+      // A browser with unavailable device storage needs a new online unlock.
+    }
+    gateMessage.textContent = 'Connect to the server to unlock this station.';
+    renderConnection('offline', 'Offline');
+  }
 }
 
 function renderStorage() {
@@ -83,7 +168,10 @@ function renderRecent() {
   for (const scan of recent) {
     if (scan.id !== latestId) continue;
     const message = scan.eventId ? `${scan.ticketId} · Event ${scan.eventId}` : scan.ticketId;
-    feedback('saved', scan.pending ? 'Scan saved on device' : 'Ticket logged', message);
+    if (scan.pending) feedback('queued', 'Scan queued', message);
+    else if (scan.outcome === 'duplicate') feedback('duplicate', 'Ticket already logged', message);
+    else if (scan.outcome === 'invalid_event') feedback('error', 'Event not allowed', message);
+    else feedback('saved', 'Ticket logged', message);
     break;
   }
   const count = `${pending} queued`;
@@ -105,7 +193,8 @@ function renderRecent() {
     const status = document.createElement('span');
     status.className = 'row-state';
     status.dataset.pending = String(Boolean(scan.pending));
-    status.textContent = scan.pending ? 'Queued' : 'Logged';
+    status.dataset.outcome = scan.pending ? 'queued' : scan.outcome ?? 'accepted';
+    status.textContent = scan.pending ? 'Queued' : SCAN_OUTCOMES[status.dataset.outcome];
     row.append(info, status);
     return row;
   });
@@ -133,10 +222,12 @@ async function saveLocally() {
   try {
     while (unsaved.length) {
       const batch = unsaved.slice(0, BATCH_SIZE);
-      await saveScans(batch);
+      const duplicates = await saveScans(batch);
       unsaved.splice(0, batch.length);
       writeFailed = false;
-      await refresh();
+      if (access) await refresh();
+      const alreadyQueued = duplicates.find((scan) => scan.id === latestId);
+      if (alreadyQueued) feedback('duplicate', 'Ticket already queued', `${alreadyQueued.ticketId} · Event ${alreadyQueued.eventId}`);
       void sync();
     }
   } catch {
@@ -147,20 +238,8 @@ async function saveLocally() {
   }
 }
 
-async function requestJson(url, options) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
-  try {
-    const response = await fetch(url, { ...options, signal: controller.signal, cache: 'no-store' });
-    if (!response.ok) throw new Error(`Sync request returned ${response.status}.`);
-    return await response.json();
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 async function sync() {
-  if (syncing) return;
+  if (syncing || !canScan()) return;
   if (!navigator.onLine) {
     renderConnection('offline', 'Offline');
     return;
@@ -175,42 +254,44 @@ async function sync() {
       batch = [];
     }
     if (!batch.length) {
-      const status = await requestJson('/api/status');
-      if (status.ok !== true) throw new Error('Invalid server status.');
+      grantAccess(await requestJson('/api/session/operator'));
     }
     while (batch.length) {
       const scans = batch.map(({ id, stationId, scannedAt, ticketId, eventId }) => ({ id, stationId, scannedAt, ticketId, eventId }));
-      const { acknowledged } = await requestJson('/api/scans', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scans }),
-      });
-      if (!Array.isArray(acknowledged) || acknowledged.length !== scans.length ||
-          !scans.every((scan, index) => scan.id === acknowledged[index])) {
+      const { results } = await requestJson('/api/scans', sendJson('POST', { scans }));
+      if (!Array.isArray(results) || results.length !== scans.length ||
+          !scans.every((scan, index) => scan.id === results[index]?.id && Object.hasOwn(SCAN_OUTCOMES, results[index].outcome))) {
         throw new Error('Invalid scan acknowledgment.');
       }
-      await acknowledgeScans(batch);
+      await acknowledgeScans(batch, results);
       await refresh();
       batch = await pendingScans();
     }
     renderConnection('connected', 'Connected');
-  } catch {
-    renderConnection('offline', navigator.onLine ? 'Sync unavailable' : 'Offline');
+  } catch (error) {
+    if (error.status === 401 || error.status === 503) lockAccess(error.message);
+    else renderConnection('offline', navigator.onLine ? 'Sync unavailable' : 'Offline');
   } finally {
     syncing = false;
   }
 }
 
-function submit(raw) {
-  if (!raw.trim()) return;
+function submit(raw, requireEvent = false) {
+  if (!canScan() || !raw.trim()) return;
   const ticket = parseTicket(raw);
-  if (!ticket) {
+  if (!ticket || (requireEvent && !ticket.eventId)) {
     latestId = undefined;
-    feedback('error', 'Ticket not recognized', 'Scan an AgentBook event QR code or enter a ticket ID.');
+    feedback('error', 'Ticket not recognized', 'Scan an AgentBook event QR code.');
+    return;
+  }
+  const eventId = ticket.eventId ?? access.defaultEventId;
+  if (!eventId || !access.eventIds.includes(eventId)) {
+    latestId = undefined;
+    feedback('error', 'Event not allowed', eventId ? `Event ${eventId} is outside this station’s configured events.` : 'Scan the full event QR code to identify its event.');
     return;
   }
   latestId = randomId();
-  unsaved.push({ ...ticket, id: latestId, scannedAt: new Date().toISOString() });
+  unsaved.push({ ...ticket, eventId, id: latestId, scannedAt: new Date().toISOString() });
   if (writeFailed) renderStorage();
   void saveLocally();
 }
@@ -238,7 +319,7 @@ function consume(text) {
 
 // Hardware readers send ordinary key events. Capture them even if a page control has focus.
 window.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+  if (!canScan() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
       event.isComposing || composing || event.keyCode === 229) return;
   const { key } = event;
   if (key === 'Enter' || (key === 'Tab' && suffix.value === 'Tab' && !event.shiftKey)) {
@@ -270,7 +351,7 @@ capture.addEventListener('input', (event) => {
   if (!event.isComposing && !composing) consume(capture.value);
 });
 window.addEventListener('paste', (event) => {
-  if (event.target === capture || !event.clipboardData) return;
+  if (!canScan() || event.target === capture || !event.clipboardData) return;
   event.preventDefault();
   consume(capture.value + event.clipboardData.getData('text/plain'));
 });
@@ -287,6 +368,7 @@ window.addEventListener('beforeunload', (event) => {
 
 function reconcile() {
   void saveLocally();
+  if (!canScan()) return;
   void refresh();
   void sync();
 }
@@ -296,8 +378,8 @@ window.addEventListener('offline', () => renderConnection('offline', 'Offline'))
 window.addEventListener('focus', reconcile);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) reconcile(); });
 setInterval(reconcile, 4000);
-setupCamera(submit);
-reconcile();
+bindUnlock(document.querySelector('#operator-pin-form'), gateMessage, 'operator', grantAccess);
+void resumeAccess();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((error) => console.warn('Offline page caching is unavailable.', error));

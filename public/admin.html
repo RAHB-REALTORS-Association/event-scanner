@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17294a">
+  <title>Central log | Event Scanner</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner admin-topbar">
+      <a class="admin-home" href="/">Event Scanner</a>
+      <button class="secondary-button" id="admin-lock" type="button" hidden>Lock admin</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="admin-gate" class="card pin-card" aria-labelledby="admin-gate-title">
+      <h1 id="admin-gate-title">Unlock central log</h1>
+      <p>Enter the admin PIN to view and export scans.</p>
+      <form id="admin-pin-form" method="post">
+        <label for="admin-pin">Admin PIN</label>
+        <div class="input-row">
+          <input id="admin-pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6,32}" maxlength="32" required>
+          <button class="camera-button" type="submit">Unlock</button>
+        </div>
+      </form>
+      <p id="admin-pin-message" class="pin-message" role="status"></p>
+    </section>
+    <section id="admin-log" hidden aria-labelledby="admin-log-title">
+      <div class="page-head admin-page-head">
+        <div><h1 id="admin-log-title">Central scan log</h1><p>Scan results from all stations.</p></div>
+        <div class="admin-actions">
+          <button id="refresh-log" class="secondary-button" type="button">Refresh</button>
+          <a class="secondary-button" href="/api/scans.csv" download="ticket-scans.csv"><span class="icon-download" aria-hidden="true"></span>Export accepted scans</a>
+        </div>
+      </div>
+      <p id="admin-log-message" role="status"></p>
+      <div class="card table-wrap">
+        <table class="admin-table">
+          <thead><tr><th scope="col">Ticket ID</th><th scope="col">Event ID</th><th scope="col">Scanned</th><th scope="col">Result</th></tr></thead>
+          <tbody id="central-scans"></tbody>
+        </table>
+      </div>
+      <button id="older-scans" class="secondary-button" type="button" hidden>Show older scans</button>
+    </section>
+    <noscript><p class="storage-error">Enable JavaScript to unlock the central log.</p></noscript>
+  </main>
+</body>
+</html>

@@ -1,5 +1,10 @@
 export const MAX_SCAN_LENGTH = 2048;
 export const BATCH_SIZE = 50;
+export const SCAN_OUTCOMES = Object.freeze({
+  accepted: 'Logged',
+  duplicate: 'Duplicate',
+  invalid_event: 'Wrong event',
+});
 
 export const SUFFIXES = new Map([
   ['Enter', '\n'],

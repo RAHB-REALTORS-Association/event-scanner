@@ -9,12 +9,15 @@ export function randomId() {
 
 function database() {
   opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('event-scanner', 1);
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open('event-scanner', 2);
+    request.onupgradeneeded = (event) => {
       const db = request.result;
-      const scans = db.createObjectStore('scans', { keyPath: 'sequence', autoIncrement: true });
-      scans.createIndex('pending', 'pending');
-      db.createObjectStore('settings');
+      if (event.oldVersion < 1) {
+        const scans = db.createObjectStore('scans', { keyPath: 'sequence', autoIncrement: true });
+        scans.createIndex('pending', 'pending');
+        db.createObjectStore('settings');
+      }
+      request.transaction.objectStore('scans').createIndex('queuedTicket', ['pending', 'eventId', 'ticketId']);
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -47,12 +50,27 @@ export async function saveScans(scans) {
   const settings = transaction.objectStore('settings');
   const store = transaction.objectStore('scans');
   const station = settings.get('stationId');
+  const duplicates = [];
   station.onsuccess = () => {
     const stationId = station.result ?? randomId();
     if (!station.result) settings.put(stationId, 'stationId');
-    for (const scan of scans) store.add({ ...scan, stationId, pending: 1 });
+    const queue = store.index('queuedTicket');
+    const added = new Set();
+    for (const scan of scans) {
+      const lookup = queue.getKey([1, scan.eventId, scan.ticketId]);
+      lookup.onsuccess = () => {
+        const key = `${scan.eventId}/${scan.ticketId}`;
+        if (lookup.result !== undefined || added.has(key)) {
+          duplicates.push(scan);
+        } else {
+          added.add(key);
+          store.add({ ...scan, stationId, pending: 1 });
+        }
+      };
+    }
   };
   await completed;
+  return duplicates;
 }
 
 export async function pendingScans() {
@@ -63,15 +81,15 @@ export async function pendingScans() {
   return result.result;
 }
 
-export async function acknowledgeScans(scans) {
+export async function acknowledgeScans(scans, results) {
   const db = await database();
   const transaction = db.transaction('scans', 'readwrite');
   const completed = committed(transaction);
   const store = transaction.objectStore('scans');
-  for (const { sequence } of scans) {
+  for (const [index, { sequence }] of scans.entries()) {
     const request = store.get(sequence);
     request.onsuccess = () => {
-      if (request.result?.pending) store.put({ ...request.result, pending: 0 });
+      if (request.result?.pending) store.put({ ...request.result, pending: 0, outcome: results[index].outcome });
     };
   }
   await completed;
