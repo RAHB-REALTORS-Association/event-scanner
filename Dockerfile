@@ -1,10 +1,23 @@
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim AS dependencies
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
+RUN npm ci --omit=dev --no-audit --no-fund
+
+FROM debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 node \
+    && useradd --uid 1000 --gid node --create-home --shell /usr/sbin/nologin node \
     && install -d -m 0750 -o node -g node /app/data
 
+WORKDIR /app
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY package.json ./
 COPY server.js access.js http.js scans.js ./
 COPY public/ ./public/
 
