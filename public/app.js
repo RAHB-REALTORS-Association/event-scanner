@@ -1,6 +1,7 @@
 import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, parseTicket, splitScans } from './ticket.js';
 import { acknowledgeScans, pendingScans, randomId, saveScans, scanHistory } from './storage.js';
 import { setupCamera } from './camera.js';
+import { setupScanFeedback } from './scan-feedback.js';
 import { bindUnlock, requestJson, sendJson } from './session.js';
 import { setupWakeLock } from './wake-lock.js';
 
@@ -26,6 +27,7 @@ const workspace = document.querySelector('#operator-workspace');
 const offlineSessionKey = 'scanner-offline-session';
 const readyTitle = title.textContent;
 const readyDetail = detail.textContent;
+const scanFeedback = setupScanFeedback(document.querySelector('#scan-sound'));
 const kioskFeedback = {
   queued: ['Ticket received', 'Your scan is saved on this device while it syncs.'],
   saved: ['You’re checked in', 'You can put your ticket away.'],
@@ -138,6 +140,7 @@ function lockAccess(message) {
   access = undefined;
   rememberSession();
   stopCamera();
+  scanFeedback.clear();
   latestId = undefined;
   if (capture) capture.value = '';
   discarding = false;
@@ -257,9 +260,16 @@ async function saveLocally() {
       const duplicates = await saveScans(batch);
       unsaved.splice(0, batch.length);
       writeFailed = false;
-      if (access) await refresh();
-      const alreadyQueued = duplicates.find((scan) => scan.id === latestId);
-      if (alreadyQueued) feedback('duplicate', 'Ticket already queued', `${alreadyQueued.ticketId} · Event ${alreadyQueued.eventId}`);
+      if (access) {
+        const duplicateIds = new Set(duplicates.map(({ id }) => id));
+        for (const { id } of batch) {
+          if (duplicateIds.has(id)) scanFeedback.play('duplicate');
+          else scanFeedback.queue(id);
+        }
+        await refresh();
+        const alreadyQueued = duplicates.find((scan) => scan.id === latestId);
+        if (alreadyQueued) feedback('duplicate', 'Ticket already queued', `${alreadyQueued.ticketId} · Event ${alreadyQueued.eventId}`);
+      }
       void sync();
     }
   } catch {
@@ -296,6 +306,9 @@ async function sync() {
         throw new Error('Invalid scan acknowledgment.');
       }
       await acknowledgeScans(batch, results);
+      for (const { id, outcome } of results) {
+        scanFeedback.settle(id, ['accepted', 'duplicate'].includes(outcome) ? outcome : 'error');
+      }
       await refresh();
       batch = await pendingScans();
     }
@@ -308,18 +321,22 @@ async function sync() {
   }
 }
 
+function rejectScan(headline, message) {
+  latestId = undefined;
+  feedback('error', headline, message);
+  scanFeedback.play('error');
+}
+
 function submit(raw, requireEvent = false) {
   if (!canScan() || !raw.trim()) return;
   const ticket = parseTicket(raw);
   if (!ticket || (requireEvent && !ticket.eventId)) {
-    latestId = undefined;
-    feedback('error', 'Ticket not recognized', 'Scan an AgentBook event QR code.');
+    rejectScan('Ticket not recognized', 'Scan an AgentBook event QR code.');
     return;
   }
   const eventId = ticket.eventId ?? access.defaultEventId;
   if (!eventId || !access.eventIds.includes(eventId)) {
-    latestId = undefined;
-    feedback('error', 'Event not allowed', eventId ? `Event ${eventId} is outside this station’s configured events.` : 'Scan the full event QR code to identify its event.');
+    rejectScan('Event not allowed', eventId ? `Event ${eventId} is outside this station’s configured events.` : 'Scan the full event QR code to identify its event.');
     return;
   }
   latestId = randomId();
@@ -341,9 +358,8 @@ function consume(text) {
   for (const scan of scans) submit(scan);
   if (remainder.length > MAX_SCAN_LENGTH) {
     discarding = true;
-    latestId = undefined;
     capture.value = '';
-    feedback('error', 'Scan is too long', 'Finish or clear this scan, then try again.');
+    rejectScan('Scan is too long', 'Finish or clear this scan, then try again.');
   } else if (capture.value !== remainder) {
     capture.value = remainder;
   }

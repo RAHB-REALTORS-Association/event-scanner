@@ -44,6 +44,8 @@ Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session co
 
 **Scan queued** means the scan is stored on the device. **Ticket logged** means the server accepted it. **Ticket already logged** means that ticket already has an accepted scan for this event. If two offline stations scan the same ticket, the first scan to sync is accepted. **Event not allowed** means the code is outside the configured event list. Wait for **0 queued** on each station before exporting the final log.
 
+The scanner and kiosk play a high beep for an accepted ticket, a double beep for a duplicate, and a falling tone for a rejected scan. If a saved scan is still waiting to sync, it gets a softer queue cue. Phones with browser vibration support also pulse. Interact with the page to enable audio, and use **Scan sound** to mute or unmute it on this browser.
+
 The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. It does not look the ticket up in AgentBook.
 
 ## Self-serve kiosk
