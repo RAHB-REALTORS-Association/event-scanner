@@ -1,5 +1,33 @@
 # Admin AgentBook batches — 2026-12-08
 
+## Latest authorized headless login verification
+
+The saved event-scanner .env credentials were tested with AGENTBOOK_MODE=off and
+AGENTBOOK_CONFIRM_WRITES=no. Password sign-in reached the authenticated app.
+Three observed instance-UI issues were reproduced and fixed: a tiny dummy
+combobox input was not clickable, its account-name span was not a pointer target,
+and the Switch Account heading disappeared before the subsequent loading modal
+and reload finished. The adapter now clicks the unique visible
+.react-select__control containing the combobox, selects the semantic role=option
+containing the exact Cornerstone label, and waits up to 10 seconds for its own
+switch loading modal to disappear before reopening Current Account. No forced
+click, DOM click or unrelated-modal dismissal was introduced.
+
+Final real headless login returned session_ready in 12119 ms. A separate fresh
+browser loaded the saved state and independently verified Cornerstone twice,
+returning session_ready in 2934 ms. Saved state and .env both have owner-only 0600
+permissions and are Git-ignored. No credentials/state content were printed,
+committed or copied to deployments. No event page was visited and no attendance
+was submitted. These are login/probe timings, not check-in timings.
+
+Final fixture verification: 54 Node tests / 69 Python tests passed. The six added
+instance cases cover tiny input, pointer-disabled label, missing/ambiguous control,
+post-switch loading transition and preserved entry-modal refusal. Review found
+no important safety issues. This proves local headless authentication/instance
+selection, not attendance submission or production rollout readiness. Writes stay
+off/no pending a separately authorized dummy-ticket attendance verification.
+
+
 Local main fast-forwarded from 6694284 to 0e9889b (Debian Trixie runtime patch,
 audio/haptic scanner feedback). Merged main into codex/integrate-agentbook-checkin
 as 5c04f13. Main is not pushed or otherwise modified. No deployment or real

@@ -182,11 +182,13 @@ synthetic tests do not establish production performance.
 
 Run `npm test` and `.venv/bin/python -m pytest -q`. All current development tests
 use temporary databases, synthetic subprocesses and intercepted/local browser
-fixtures. Current password login is tested against the observed form fixture,
-not a real account. The previous standalone real attendance test is historical
-evidence, not verification of this batch workflow in production. Writes must
-remain disabled until controlled real login, Cornerstone selection and one
-approved dummy-ticket submission/read-back are verified.
+fixtures. Local headless password login and Cornerstone selection were verified with an
+authorized real account while writes stayed off/no; an independent fresh-browser
+probe also passed. Login took 12.1 seconds and the fresh probe 2.9 seconds. These
+are authentication timings, not attendance speed. The previous standalone real
+attendance test remains historical evidence, not verification of this batch
+workflow in production. Writes must remain disabled until one approved dummy-ticket
+batch submission/read-back is verified.
 
 Schema v5 adds batch snapshots and job-ownership history without deleting scans
 or old canonical locks. Older application versions reject v5; do not force the

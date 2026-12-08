@@ -103,11 +103,24 @@ async def _ensure_cornerstone_instance(page):
             modal = await open_switcher()
             current = await current_account(modal)
             if current == mreb:
-                await unique_click(modal.get_by_role('combobox'))
-                option = modal.get_by_role('listbox').get_by_text(target, exact=True)
+                # Observed 2026-12-08: React Select exposes a tiny dummy input
+                # as combobox. Click its unique visible control, never force/JS-click
+                # the input, whose hit point can lie behind the modal backdrop.
+                combo = page.get_by_role('combobox')
+                control = modal.locator('.react-select__control').filter(has=combo)
+                await unique_click(control)
+                # The observed label span is not a pointer target; choose its
+                # semantic option container, constrained by the exact account label.
+                option = modal.get_by_role('listbox').get_by_role('option').filter(
+                    has=page.get_by_text(target, exact=True))
                 await unique_click(option)
                 await unique_click(modal.get_by_role('button', name='Switch', exact=True))
                 await modal.wait_for(state='hidden', timeout=5000)
+                # The Switch Account heading disappears before AgentBook's observed
+                # loading modal/reload finishes. Wait only after our own switch;
+                # never dismiss or bypass an unrelated modal at entry.
+                await page.locator('#nested-modal-portal .modal-content:visible').wait_for(
+                    state='hidden', timeout=10000)
                 await _ensure_agentbook_session(page)
                 modal = await open_switcher()
                 if await current_account(modal) != target:

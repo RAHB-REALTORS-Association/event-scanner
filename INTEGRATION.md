@@ -19,14 +19,15 @@ admin role; individual operator identity is not claimed.
 User explicitly requested headless username/password login for server operation.
 Private runtime secrets are supplied only to the login subprocess. The saved
 session is probed/reused first; a single password attempt is allowed at most once
-per minute when an admin action needs it. The actual unauthenticated vendor login
-form was inspected read-only on 2026-12-08. No real credentials were entered.
+per minute when an admin action needs it. The vendor login form was first inspected read-only on 2026-12-08. Later, an
+authorized real headless login and fresh Cornerstone session probe passed with
+attendance writes disabled; runtime credentials were never disclosed.
 The session is saved atomically as 0600 after repeated Cornerstone verification.
 2FA/CAPTCHA, failed login, instance ambiguity and changed DOM block processing;
 the standalone helper remains an authorized human fallback, never a bypass.
 
 Baseline before changes: npm ci then 38 Node / 58 Python tests passed.
-Current verification: 54 Node / 63 Python tests passed. Coverage includes
+Current verification after the login fixes: 54 Node / 69 Python tests passed. Coverage includes
 supported migrations (v0/v1, both v2 histories, v3, v4 to v5), role denials,
 immutable old/offline accepted snapshots, overlapping batches, expiry/restart
 freezing, no retry after uncertainty, credential isolation/origin checks,
@@ -48,10 +49,36 @@ Disposable-container smoke passed non-root UID, health/PIN API, denied operator
 attendance access, off-mode admin preview, blocked live start, receipt/batch
 persistence after restart, packaged login module and a headless Chromium fixture.
 No port was published and no real credentials or AgentBook calls were used.
-Production verification, real headless credential success and a controlled vendor
-batch remain external acceptance gates. Full SSO, resilient multi-worker queue,
+Local headless credential login and Cornerstone selection are now verified; a
+controlled attendance batch and production verification remain acceptance gates. Full SSO, resilient multi-worker queue,
 load certification, CI/releases and operational backup certification remain pilot
 limitations. No unrelated services or deployment changes are introduced.
+
+## Authorized real headless login result
+
+Real login returned session_ready in 12119 ms; a separate browser loaded the saved
+state and verified Cornerstone twice in 2934 ms. No event/attendance route was
+visited. Mode remained off and confirmation no; session and .env permissions are
+0600, and both remain Git-ignored. No check-in performance claim is made.
+
+Real DOM inspection identified two non-clickable child targets (the tiny React
+Select dummy input and the account-name span) plus a post-switch loading-modal
+race. Browser regressions reproduced each before the fix. The adapter clicks
+unique observed control/semantic option containers, preserves exact Cornerstone
+identity and reopened Current Account proof, and waits only after its own switch
+for the observed nested loading modal to disappear. Existing unrelated modals
+still stop immediately. Final review found no important safety issues.
+
+Files modified specifically for this login test/fix:
+- `agentbook/worker.py` — observed visible control, semantic option and bounded own-switch loading wait.
+- `agentbook/tests/test_instance.py` — realistic observed DOM plus six safety/regression cases.
+- `CODEX_HANDOFF.md` — sanitized real test evidence, timings, selectors and remaining write gate.
+- `README.md` — verified local login status and continuing dummy-ticket batch requirement.
+- `INTEGRATION.md` — investigation, final test results and this manifest.
+
+Local-only files: `.env` contains user-entered credentials and safe off/no settings;
+`.venv/` supplies the runtime; `private/agentbook-state.json` is the verified private
+session. These are ignored and are not committed. No deployment or push occurred.
 
 ## Modified/added files for this update
 
