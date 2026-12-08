@@ -136,3 +136,43 @@ async def test_real_navigation_timeout_after_save_is_read_back_without_retry(pag
     assert timings['submit_click_outcome'] == 'timeout'
     assert status == 'success'
     await asyncio.sleep(1)  # Let the intercepted delayed navigation complete before fixture cleanup.
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('present,expected', [(True,'present'),(False,'not_present')])
+async def test_present_header_moves_after_observed_custom_ticket_question(page,present,expected):
+    await roster(page,present=present,column='10')
+    await page.locator('[role=columnheader][data-column-id="9"]').evaluate('''header=>{
+        header.dataset.columnId='10';
+        const question=document.createElement('div');question.setAttribute('role','columnheader');
+        question.dataset.columnId='9';question.textContent='Is This An Adult Or Child Ticket?';header.before(question);
+    }''')
+    await page.locator('[role=cell][data-column-id="2"]').evaluate('''cell=>{
+        const decoy=document.createElement('div');decoy.setAttribute('role','cell');decoy.dataset.columnId='9';
+        decoy.innerHTML='<span class="ab-icons avatar-icon">check</span><button>Mark as Present</button>';cell.after(decoy);
+    }''')
+    assert await w._read_ticket_status(page,'123',timeout_ms=200)==expected
+
+@pytest.mark.asyncio
+async def test_duplicate_present_headers_cannot_authorize_read_or_action(page):
+    await roster(page)
+    await page.locator('[role=columnheader][data-column-id="9"]').evaluate('''header=>{
+        const extra=header.cloneNode(true);extra.dataset.columnId='10';header.after(extra);
+    }''')
+    with pytest.raises(w.CheckinError):await w._read_ticket_status(page,'123',timeout_ms=200)
+
+@pytest.mark.asyncio
+async def test_fallback_uses_verified_present_header_and_never_custom_question_button(page,monkeypatch):
+    monkeypatch.setenv('AGENTBOOK_AUTO_MODAL_WAIT_MS','250')
+    await page.set_content('''<button>Attendees</button>
+    <div role="table"><div role="row">
+    <div role="columnheader" data-column-id="2">Ticket Number</div>
+    <div role="columnheader" data-column-id="9">Is This An Adult Or Child Ticket?</div>
+    <div role="columnheader" data-column-id="10">Present</div></div>
+    <div role="row"><div role="cell" data-column-id="2">123</div>
+    <div role="cell" data-column-id="9"><button onclick="window.wrong++">Mark as Present</button></div>
+    <div role="cell" data-column-id="10"><button onclick="window.correct++;document.querySelector('#modal-portal').hidden=false">Mark as Present</button></div></div></div>
+    <div id="modal-portal" hidden><div class="modal-content">Ticket Number 123<button type="submit" form="mark-as-present-form">Mark as Present</button></div></div>
+    <script>window.correct=0;window.wrong=0</script>''')
+    await w._open_ticket_modal(page,'123',{})
+    assert await page.evaluate('window.correct')==1
+    assert await page.evaluate('window.wrong')==0

@@ -1,6 +1,42 @@
 # Admin AgentBook batches — 2026-12-08
 
-## Latest authorized headless login verification
+## Latest controlled admin batch verification — 2026-12-08
+
+The operator explicitly approved the earlier dummy ticket in the archived event
+for one local batch test. Independent read-only inspection found the exact ticket
+not present. The archived event remained accessible; no unarchive action was used.
+
+Inspection first stopped safely: a custom ticket question had moved Present from
+column 9 to 10. The detector and Attendees fallback now resolve the unique exact
+Present header atomically with the exact Ticket Number (column 2) and its status.
+A valid unique numeric column ID is required; duplicate/missing headers and
+conflicting/missing status signals still stop. The fallback uses that verified
+column; it cannot click a custom-question button in the old positional column.
+Four new browser regressions failed before this fix and pass afterward.
+
+The real local HTTP workflow used operator-PIN capture -> admin-PIN login ->
+immutable one-item preview -> explicit MARK PRESENT confirmation -> fresh
+session/Cornerstone preflight -> serial worker. Only that isolated loopback
+process received temporary live/yes and the one approved event allowlist. The
+normal .env remained off/no throughout; no deployment configuration changed.
+
+Outcome: completed / success. One real modal submission attempt took 53 ms;
+independent persisted read-back took 2506 ms. Queue-to-confirmed duration was
+16273 ms (queue 126 ms, worker total 16015 ms). This is one real confirmed check-in
+sample, not a throughput/SLA claim. A final separate headless browser performed
+a query-free roster read and confirmed PRESENT. No second submission occurred.
+
+The temporary write service is stopped. A private deterministic per-target SQLite
+batch/job history and one-attempt marker are retained under private/controlled-batches/
+to block rerunning the test after uncertainty or success. Do not delete/bypass
+these locks or resubmit the now-present dummy. Credentials/session remain private.
+
+Final tests: 54 Node / 73 Python passed; review found no important issues. The
+controlled local dummy path is verified. Production writes remain disabled;
+activation/deployment is a separate explicitly authorized action.
+
+
+## Earlier authorized headless login verification
 
 The saved event-scanner .env credentials were tested with AGENTBOOK_MODE=off and
 AGENTBOOK_CONFIRM_WRITES=no. Password sign-in reached the authenticated app.
@@ -24,8 +60,8 @@ Final fixture verification: 54 Node tests / 69 Python tests passed. The six adde
 instance cases cover tiny input, pointer-disabled label, missing/ambiguous control,
 post-switch loading transition and preserved entry-modal refusal. Review found
 no important safety issues. This proves local headless authentication/instance
-selection, not attendance submission or production rollout readiness. Writes stay
-off/no pending a separately authorized dummy-ticket attendance verification.
+selection, not attendance submission or production rollout readiness. Writes remained off/no during the login-only test; the later explicitly approved
+dummy batch is recorded above.
 
 
 Local main fast-forwarded from 6694284 to 0e9889b (Debian Trixie runtime patch,
@@ -57,7 +93,8 @@ No real credentials were entered or real login/attendance submitted in this upda
 Existing observed instance/attendance selectors and protections remain in
 agentbook/worker.py: nested Switch Account dialog, Current Account card with
 exact Cornerstone versus MREB label; Attendees fallback exact Ticket Number in
-column 2 and Present in column 9 with header checks; exact-ticket modal submit
+column 2 and Present via its unique exact header (originally 9, observed 10
+after a custom question) with header checks; exact-ticket modal submit
 form mark-as-present-form. Persisted status requires an independent query-free
 page and instance verification. These vendor DOM facts were previously tested
 with a standalone authorized session; they are not a contractual vendor API.

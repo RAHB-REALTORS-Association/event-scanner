@@ -140,8 +140,8 @@ class AlreadyPresent(CheckinError):
     pass
 
 
-async def _read_ticket_status(page, ticket: str, timeout_ms=5000):
-    """Atomic read of the observed Ticket Number/Present columns; no PII returned."""
+async def _read_ticket_status(page, ticket: str, timeout_ms=5000, with_column=False):
+    """Atomic exact-ticket read; resolve the unique Present header, never its position."""
     import asyncio
     deadline = time.perf_counter() + timeout_ms / 1000
     try:
@@ -153,24 +153,27 @@ async def _read_ticket_status(page, ticket: str, timeout_ms=5000):
                     const clean = e => e.innerText.trim().replace(/\s+/g,' ');
                     const headers = all('[role="columnheader"]');
                     const ticketHeaders = headers.filter(e=>e.getAttribute('data-column-id')==='2' && clean(e).replace(/[▲▼]/g,'').trim()==='Ticket Number');
-                    const presentHeaders = headers.filter(e=>e.getAttribute('data-column-id')==='9' && clean(e)==='Present');
+                    const presentHeaders = headers.filter(e=>clean(e)==='Present');
                     const cells = all('[role="cell"][data-column-id="2"]').filter(e=>clean(e).replace(/\s*\$$/,'').trim()===ticket);
                     if(cells.length>1 || ticketHeaders.length>1 || presentHeaders.length>1) return {ambiguous:true};
                     if(cells.length!==1 || ticketHeaders.length!==1 || presentHeaders.length!==1) return {status:'unknown'};
+                    const presentId=presentHeaders[0].getAttribute('data-column-id');
+                    if(!/^[1-9][0-9]{0,2}$/.test(presentId??'') || presentId==='2') return {status:'unknown'};
+                    if(headers.filter(e=>e.getAttribute('data-column-id')===presentId).length!==1 || headers.filter(e=>e.getAttribute('data-column-id')==='2').length!==1) return {ambiguous:true};
                     const row=cells[0].closest('[role="row"]');
                     if(!row) return {status:'unknown'};
-                    const present=[...row.querySelectorAll('[role="cell"][data-column-id="9"]')].filter(visible);
+                    const present=[...row.querySelectorAll('[role="cell"]')].filter(e=>visible(e)&&e.getAttribute('data-column-id')===presentId);
                     if(present.length!==1) return {status:'unknown'};
                     const checks=[...present[0].querySelectorAll('span.ab-icons.avatar-icon')].filter(e=>visible(e)&&clean(e)==='check');
                     const actions=[...present[0].querySelectorAll('button')].filter(e=>visible(e)&&clean(e)==='Mark as Present');
-                    if(checks.length===1 && actions.length===0) return {status:'present'};
-                    if(checks.length===0 && actions.length===1) return {status:'not_present'};
+                    if(checks.length===1 && actions.length===0) return {status:'present',present_column:presentId};
+                    if(checks.length===0 && actions.length===1) return {status:'not_present',present_column:presentId};
                     return {status:'unknown'};
                 }''', ticket)
                 if result.get('ambiguous'):
                     raise CheckinError('Ticket or attendance columns are ambiguous; no attendance changed')
                 if result.get('status') in ('present', 'not_present'):
-                    return result['status']
+                    return result if with_column else result['status']
                 await asyncio.sleep(min(.05, max(0, deadline - time.perf_counter())))
     except TimeoutError:
         pass
@@ -348,8 +351,8 @@ async def _open_ticket_modal(page, ticket: str, timings: dict):
         raise
     except (TimeoutError, PlaywrightTimeoutError):
         pass
-    status = await _read_ticket_status(page, ticket)
-    if status == 'present':
+    reading = await _read_ticket_status(page, ticket, with_column=True)
+    if reading['status'] == 'present':
         timings['fallback_ms'] = round((time.perf_counter() - fallback_start) * 1000)
         raise AlreadyPresent('Ticket is already marked present; no submission attempted')
     # Exact ticket cell: never search row text (another column may match).
@@ -361,7 +364,8 @@ async def _open_ticket_modal(page, ticket: str, timings: dict):
     row = cells.locator('xpath=ancestor::*[@role="row"][1]')
     if await row.count() != 1:
         raise CheckinError("Matching attendee row is ambiguous; no attendance changed")
-    action = row.locator('[role="cell"][data-column-id="9"]').get_by_role(
+    column = reading['present_column']
+    action = row.locator(f'[role="cell"][data-column-id="{column}"]').get_by_role(
         "button", name="Mark as Present", exact=True
     )
     if await action.count() != 1:

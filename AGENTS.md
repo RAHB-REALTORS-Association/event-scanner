@@ -7,8 +7,8 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
 - Optional adapter setup: python3 -m venv .venv; install agentbook/requirements-dev.txt;
   install Playwright Chromium; run .venv/bin/python -m pytest -q.
 - User authorized guarded live support on 2026-11-20, then explicitly limited this
-  work to local tests. Defaults stay off; no deployment settings or real attendance
-  may change during local validation. Live requires server mode, explicit opt-in,
+  work to local tests. Defaults stay off; no deployment settings may change.
+  Real attendance changes require a separately approved dummy-ticket test. Live requires server mode, explicit opt-in,
   configured private session and event allowlist; never infer opt-in from a client.
 - 2026-12-08 request supersedes scan-triggered/fresh-full-QR authorization:
   scanner assets must match upstream main; capture NEVER enqueues attendance.
@@ -26,8 +26,11 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
   Save state atomically as 0600 only after repeated observed Cornerstone proof.
 - Process only approved AgentBook event/ticket identities. Verify the authorized
   Cornerstone instance through the observed account-switcher UI, not generic text.
-- Preserve QR modal and exact-ticket Attendees fallback. Match columns 2 and 9
-  with their observed headers. Unknown/ambiguous states stop safely.
+- Preserve QR modal and exact-ticket Attendees fallback. Ticket Number must be
+  verified in column 2. Resolve the unique exact Present header and its numeric
+  column ID atomically with the row status; custom ticket questions moved Present
+  from 9 to 10 in the approved archived event. Do not assume a positional action.
+  Missing/duplicate headers, columns or tickets stop safely.
 - Persisted attendance requires a separate query-free read. A successful click,
   accepted scan, offline receipt or inspected modal is not a new check-in.
 - Never retry uncertain submissions. Interrupted jobs remain review, and expiry

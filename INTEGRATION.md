@@ -80,6 +80,50 @@ Local-only files: `.env` contains user-entered credentials and safe off/no setti
 `.venv/` supplies the runtime; `private/agentbook-state.json` is the verified private
 session. These are ignored and are not committed. No deployment or push occurred.
 
+## Latest controlled admin batch verification — 2026-12-08
+
+The operator explicitly approved the earlier dummy ticket in the archived event
+for one local batch test. Independent read-only inspection found the exact ticket
+not present. The archived event remained accessible; no unarchive action was used.
+
+Inspection first stopped safely: a custom ticket question had moved Present from
+column 9 to 10. The detector and Attendees fallback now resolve the unique exact
+Present header atomically with the exact Ticket Number (column 2) and its status.
+A valid unique numeric column ID is required; duplicate/missing headers and
+conflicting/missing status signals still stop. The fallback uses that verified
+column; it cannot click a custom-question button in the old positional column.
+Four new browser regressions failed before this fix and pass afterward.
+
+The real local HTTP workflow used operator-PIN capture -> admin-PIN login ->
+immutable one-item preview -> explicit MARK PRESENT confirmation -> fresh
+session/Cornerstone preflight -> serial worker. Only that isolated loopback
+process received temporary live/yes and the one approved event allowlist. The
+normal .env remained off/no throughout; no deployment configuration changed.
+
+Outcome: completed / success. One real modal submission attempt took 53 ms;
+independent persisted read-back took 2506 ms. Queue-to-confirmed duration was
+16273 ms (queue 126 ms, worker total 16015 ms). This is one real confirmed check-in
+sample, not a throughput/SLA claim. A final separate headless browser performed
+a query-free roster read and confirmed PRESENT. No second submission occurred.
+
+The temporary write service is stopped. A private deterministic per-target SQLite
+batch/job history and one-attempt marker are retained under private/controlled-batches/
+to block rerunning the test after uncertainty or success. Do not delete/bypass
+these locks or resubmit the now-present dummy. Credentials/session remain private.
+
+Final tests: 54 Node / 73 Python passed; review found no important issues. The
+controlled local dummy path is verified. Production writes remain disabled;
+activation/deployment is a separate explicitly authorized action.
+
+Files modified for the controlled batch test and shifted-column fix:
+- `agentbook/worker.py` — unique header-based Present detection and exact-ticket fallback action column.
+- `agentbook/tests/test_attendance_status.py` — shifted present/not-present, duplicate-header denial and decoy-action regressions.
+- `agentbook/tests/test_fallback.py` — fixture includes the verified attendance column metadata.
+- `AGENTS.md` — observed custom-column contract and explicit dummy-test authority.
+- `CODEX_HANDOFF.md` — real test sequence, timings, independent confirmation and no-replay record.
+- `README.md` — verified local batch status, one-sample timing and disabled production settings.
+- `INTEGRATION.md` — final evidence, limitations and per-file manifest.
+
 ## Modified/added files for this update
 
 - `.dockerignore` — include only the new runtime modules; continue excluding private state and tests.

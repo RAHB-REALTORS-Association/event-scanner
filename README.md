@@ -185,10 +185,13 @@ use temporary databases, synthetic subprocesses and intercepted/local browser
 fixtures. Local headless password login and Cornerstone selection were verified with an
 authorized real account while writes stayed off/no; an independent fresh-browser
 probe also passed. Login took 12.1 seconds and the fresh probe 2.9 seconds. These
-are authentication timings, not attendance speed. The previous standalone real
-attendance test remains historical evidence, not verification of this batch
-workflow in production. Writes must remain disabled until one approved dummy-ticket
-batch submission/read-back is verified.
+are authentication timings, not attendance speed. A separately authorized local
+one-dummy admin batch subsequently passed capture, preview, explicit confirmation,
+one submission and independent persisted read-back. Its queue-to-confirmed time
+was 16.273 seconds; a final separate query-free browser read also confirmed present.
+This is one sample, not a throughput guarantee. Production writes remain disabled;
+activation/deployment is a separate explicitly authorized action. The now-present
+dummy is locked against resubmission. See CODEX_HANDOFF.md for sanitized evidence.
 
 Schema v5 adds batch snapshots and job-ownership history without deleting scans
 or old canonical locks. Older application versions reject v5; do not force the

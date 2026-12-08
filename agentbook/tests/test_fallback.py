@@ -27,7 +27,7 @@ class FakePage:
         raise AssertionError(selector)
     def get_by_role(self, *args, **kwargs): return self.tab
     async def evaluate(self, *args):
-        return {'ambiguous': True} if self.cells.n > 1 else {'status':'not_present'}
+        return {'ambiguous': True} if self.cells.n > 1 else {'status':'not_present','present_column':'9'}
 
 @pytest.mark.asyncio
 async def test_automatic_modal_does_not_click_tab(monkeypatch):
