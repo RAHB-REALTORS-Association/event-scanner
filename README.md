@@ -155,3 +155,5 @@ and synthetic adapters, not a new real attendance submission or deployment.
 
 The operator and kiosk display the configured add-on mode. Use `AGENTBOOK_MODE=off`
 to stop automation or `inspect` for read-only checks; neither mode can submit.
+
+Upstream scan feedback provides audible and haptic confirmation; its controls remain unchanged.

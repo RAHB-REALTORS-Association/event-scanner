@@ -1,12 +1,23 @@
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim AS dependencies
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
+RUN npm ci --omit=dev --no-audit --no-fund
+
+FROM debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 node \
+    && useradd --uid 1000 --gid node --create-home --shell /usr/sbin/nologin node \
     && install -d -m 0750 -o node -g node /app/data
 
-# Optional AgentBook runtime stays in the same single-service deployment.
-USER root
+WORKDIR /app
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY package.json ./
 COPY agentbook/requirements.txt /tmp/agentbook-requirements.txt
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libatomic1 tini \
     && python3 -m venv /opt/agentbook-venv \
@@ -17,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 COPY agentbook/ ./agentbook/
 COPY server.js access.js http.js scans.js attendance.js ./
 COPY public/ ./public/
+
 ENV AGENTBOOK_MODE=off AGENTBOOK_CONFIRM_WRITES=no AGENTBOOK_PYTHON=/opt/agentbook-venv/bin/python PLAYWRIGHT_BROWSERS_PATH=/opt/agentbook-browsers
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/app/data
 USER node

@@ -96,7 +96,10 @@
               <h2 id="scan-title">Ready to scan</h2>
               <p id="scan-detail">Hardware readers can scan anywhere on this page.</p>
             </div>
-            <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Use camera</button>
+            <div class="scan-controls">
+              <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Use camera</button>
+              <button class="secondary-button" id="scan-sound" type="button" aria-label="Scan sound" aria-pressed="true" hidden>Sound <span aria-hidden="true">on</span></button>
+            </div>
             <p id="camera-message" role="status" hidden></p>
           </div>
           <div class="scan-input">

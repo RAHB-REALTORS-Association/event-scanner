@@ -30,6 +30,7 @@ const assets = new Map([
   ['/session.js', ['session.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/scan-feedback.js', ['scan-feedback.js', 'text/javascript; charset=utf-8']],
   ['/camera.js', ['camera.js', 'text/javascript; charset=utf-8']],
   ['/wake-lock.js', ['wake-lock.js', 'text/javascript; charset=utf-8']],
   ['/qr-worker.js', ['qr-worker.js', 'text/javascript; charset=utf-8']],
@@ -41,7 +42,7 @@ const assets = new Map([
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
 
 // Keep kiosk startup compatible with devices still controlled by the previous service worker.
-for (const path of ['/styles.css', '/app.js', '/camera.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js', '/attendance-ui.js']) {
+for (const path of ['/styles.css', '/app.js', '/camera.js', '/scan-feedback.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js', '/attendance-ui.js']) {
   assets.set(`/kiosk-assets${path}`, assets.get(path));
 }
 

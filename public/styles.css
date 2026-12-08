@@ -325,6 +325,7 @@ select {
   text-align: center;
 }
 .scan-feedback { display: grid; justify-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.scan-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .scan-mark {
   width: 56px;
   height: 56px;
@@ -471,6 +472,7 @@ textarea::placeholder { color: var(--muted); }
   font-weight: 650;
 }
 .secondary-button:hover { background: var(--accent-soft); }
+#scan-sound { gap: .25em; }
 .danger-button { color: var(--danger); border-color: var(--danger-border); }
 .danger-button:hover:not(:disabled) { background: var(--danger-soft); }
 .danger-solid { color: var(--surface); background: var(--danger); border-color: var(--danger); }

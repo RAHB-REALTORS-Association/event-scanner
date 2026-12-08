@@ -45,7 +45,10 @@
           <p id="scan-detail">Enable the camera to start check-in.</p>
         </div>
         <p id="camera-message" role="status" hidden></p>
-        <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Enable camera</button>
+        <div class="scan-controls">
+          <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Enable camera</button>
+          <button class="secondary-button" id="scan-sound" type="button" aria-label="Scan sound" aria-pressed="true" hidden>Sound <span aria-hidden="true">on</span></button>
+        </div>
       </div>
       <div class="kiosk-status">
         <div id="wake-lock-status" role="status" hidden></div>
