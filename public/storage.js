@@ -89,10 +89,7 @@ export async function acknowledgeScans(scans, results) {
   for (const [index, { sequence }] of scans.entries()) {
     const request = store.get(sequence);
     request.onsuccess = () => {
-      if (request.result?.pending) {
-        const {qrUrl,...receipt}=request.result;
-        store.put({ ...receipt, pending: 0, outcome: results[index].outcome });
-      }
+      if (request.result?.pending) store.put({ ...request.result, pending: 0, outcome: results[index].outcome });
     };
   }
   await completed;

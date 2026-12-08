@@ -1,3 +1,102 @@
+# Current workflow — 2026-12-08
+
+This update supersedes the historical scan-triggered integration below.
+Local main is 0e9889b and was merged as 5c04f13 into the existing integration
+branch. Upstream Debian Trixie and audio/haptic feedback changes are included.
+The operator scanner assets match main byte-for-byte; AgentBook is admin/server
+only. No deployment or real attendance has changed and defaults remain off/no.
+
+The admin snapshots accepted scans for one allowed event, reviews the immutable
+list, then starts inspect/live only after fresh session/Cornerstone verification.
+Historical numeric ticket IDs are authorized by this explicit batch, superseding
+the old fresh-full-QR rule. Duplicate/rejected scans cannot authorize attendance.
+New arrivals need another snapshot. Canonical event/ticket/mode locks span all
+batches and survive clears and restarts. Started batches freeze after restart;
+uncertain or verified jobs cannot replay. Per-batch new-success percentiles use
+only jobs that batch actually created. Shared PIN actors are identified as the
+admin role; individual operator identity is not claimed.
+
+User explicitly requested headless username/password login for server operation.
+Private runtime secrets are supplied only to the login subprocess. The saved
+session is probed/reused first; a single password attempt is allowed at most once
+per minute when an admin action needs it. The actual unauthenticated vendor login
+form was inspected read-only on 2026-12-08. No real credentials were entered.
+The session is saved atomically as 0600 after repeated Cornerstone verification.
+2FA/CAPTCHA, failed login, instance ambiguity and changed DOM block processing;
+the standalone helper remains an authorized human fallback, never a bypass.
+
+Baseline before changes: npm ci then 38 Node / 58 Python tests passed.
+Current verification: 54 Node / 63 Python tests passed. Coverage includes
+supported migrations (v0/v1, both v2 histories, v3, v4 to v5), role denials,
+immutable old/offline accepted snapshots, overlapping batches, expiry/restart
+freezing, no retry after uncertainty, credential isolation/origin checks,
+private state save, real intercepted Playwright login/timeout fixtures and
+P50/P95/P99 aggregation. Synthetic real-HTTP batch measured 794 ms from approved
+job enqueue through synthetic confirmation; this is not a vendor check-in speed.
+No new real AgentBook submission timing is claimed.
+
+Review reproduced and fixed two important issues before completion: a delayed
+poll replacing a newer selected batch (real browser regression), and attributing
+earlier/overlapping batch confirmations to a new batch (ownership regression).
+Follow-up static review found no remaining important issues.
+Local visual checks passed at default desktop, 1024px laptop and 390px phone
+widths, including default-off disabled actions, unsupported IDs, preview counts,
+retained filters/CSV and admin lock clearing. Viewport overrides were restored.
+
+Final local Trixie image `event-scanner:admin-batches-local` built successfully.
+Disposable-container smoke passed non-root UID, health/PIN API, denied operator
+attendance access, off-mode admin preview, blocked live start, receipt/batch
+persistence after restart, packaged login module and a headless Chromium fixture.
+No port was published and no real credentials or AgentBook calls were used.
+Production verification, real headless credential success and a controlled vendor
+batch remain external acceptance gates. Full SSO, resilient multi-worker queue,
+load certification, CI/releases and operational backup certification remain pilot
+limitations. No unrelated services or deployment changes are introduced.
+
+## Modified/added files for this update
+
+- `.dockerignore` — include only the new runtime modules; continue excluding private state and tests.
+- `.env.example` — empty masked-runtime username/password placeholders and private writable session guidance.
+- `AGENTS.md` — record admin-only authority, immutable batches, runtime-secret rules and schema v5.
+- `CODEX_HANDOFF.md` — current workflow, actual observed login DOM, migration and external verification gates.
+- `Dockerfile` — retain upstream Trixie patch and package batch/headless-login runtime with safe defaults.
+- `INTEGRATION.md` — current design, verification evidence, limitations and this complete manifest.
+- `README.md` — admin usage, headless login, batch confirmation/recovery and safe configuration.
+- `agentbook/login.py` — observed single-attempt headless form login, approved credential destination and private atomic state.
+- `agentbook/tests/test_admin_ui.py` — real browser regression for delayed refresh versus batch selection.
+- `agentbook/tests/test_login.py` — intercepted login, foreign destination refusal, failure privacy and owner-only state save.
+- `attendance-qr.js` — move legacy server-side QR eligibility validation out of the upstream scanner module.
+- `attendance.js` — isolate password credentials to the login subprocess; keep probes/ticket children secret-free.
+- `batch-admin.js` — admin preflight, existing-session reuse, bounded headless login and explicit live confirmation.
+- `batches.js` — v5 immutable snapshots, accepted-source validation, job ownership, no-replay and percentiles.
+- `docs/plans/2026-12-08-admin-attendance.md` — implementation design, tests and user clarification on server login.
+- `public/admin-attendance.css` — admin-only responsive styling without changing scanner styles.
+- `public/admin-attendance.js` — admin login/preview/start/history/results with race guards and no secret fields.
+- `public/admin.html` — batch controls within authenticated management workspace.
+- `public/admin.js` — activate/clear attendance panel with admin unlock/lock, replacing old recovery polling.
+- `public/app.js` — restore exact upstream scanner, removing our attendance polling/feedback and QR forwarding.
+- `public/attendance-ui.js` — mode-neutral admin job labels.
+- `public/index.html` — restore upstream staffed scanner with new feedback and no add-on mode indicator.
+- `public/kiosk.html` — restore upstream kiosk with new feedback and no add-on mode indicator.
+- `public/scan-feedback.js` — include new upstream audible/haptic feedback implementation unchanged.
+- `public/storage.js` — restore upstream offline receipt behavior; no add-on QR payload retention.
+- `public/styles.css` — preserve new upstream scan-feedback styles.
+- `public/sw.js` — restore exact upstream offline shell, including scan feedback, without add-on imports.
+- `public/ticket.js` — restore upstream parser; remove attendance-specific frontend validator.
+- `scans.js` — v5 migration, no scan-triggered jobs in admin mode, approved-batch claim scope and recovery.
+- `server.js` — admin-only batch/login APIs; remove operator mode coupling and preserve upstream asset routes.
+- `test/access-and-scans.test.js` — require admin rather than operator for legacy attendance-status API.
+- `test/admin-batches.test.js` — upstream parity, capture-only behavior, accepted snapshots, migrations, locks and percentiles.
+- `test/attendance.test.js` — schema v5 fixtures and credential isolation across actual child invocations.
+- `test/batch-admin.test.js` — confirmation/preflight, failure pausing, password reuse/isolation and attempt bounds.
+- `test/live-api.test.js` — synthetic end-to-end admin-authorized historical batch and denied operator writes.
+- `test/live-attendance.test.js` — retain previous canonical safety regressions with accurate old-schema fixtures.
+- `test/ticket.test.js` — exercise moved server QR validator while scanner parser remains upstream.
+
+---
+
+## Historical integration records
+
 # Cornerstone integration review and handoff
 
 ## Current local live-support update

@@ -91,7 +91,7 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   assert.equal(recovery.writesEnabled,false);
   assert.equal((await request('/api/admin/attendance/resume',{method:'POST',body:{},cookie:adminCookie})).status,409);
   assert.equal((await submit([first], adminCookie)).status, 401);
-  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:[]},cookie:adminCookie})).status,401);
+  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:[]},cookie:operatorCookie})).status,401);
   const simultaneous = await Promise.all([first, secondStation].map(async (record) => {
     const response = await submit([record], operatorCookie);
     assert.equal(response.status, 200);
@@ -116,9 +116,9 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   const central = await request('/api/admin/scans', { cookie: adminCookie }).then((result) => result.json());
   assert.equal(central.entries.length, 7);
   assert.ok(central.entries.every(row=>row.attendanceStatus==='off'));
-  const attendance=await request('/api/attendance/status',{method:'POST',body:{ids:[first.id]},cookie:operatorCookie}).then(r=>r.json());
+  const attendance=await request('/api/attendance/status',{method:'POST',body:{ids:[first.id]},cookie:adminCookie}).then(r=>r.json());
   assert.equal(attendance.writesEnabled,false);assert.equal(attendance.results[0].status,'off');
-  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:['bad']},cookie:operatorCookie})).status,400);
+  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:['bad']},cookie:adminCookie})).status,400);
   assert.equal(central.entries.filter((row) => row.outcome === 'duplicate').length, 3);
   assert.equal(central.entries.filter((row) => row.outcome === 'invalid_event').length, 1);
   const filtered = await request('/api/admin/scans?hideDuplicates=1&event=TEST-B&sort=ticketId&direction=asc',

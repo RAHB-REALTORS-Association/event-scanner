@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#17294a">
   <title>Central log | Event Scanner</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/admin-attendance.css">
   <script type="module" src="/admin.js"></script>
 </head>
 <body>
@@ -32,12 +33,42 @@
       <div class="page-head admin-page-head">
         <div><h1 id="admin-log-title">Central scan log</h1><p>Scan results from all stations.</p></div>
         <div class="admin-actions">
-          <button id="resume-agentbook" class="secondary-button" type="button" disabled>Resume AgentBook jobs</button>
           <button id="refresh-log" class="secondary-button" type="button">Refresh</button>
           <a class="secondary-button" href="/api/scans.csv" download="ticket-scans.csv"><span class="icon-download" aria-hidden="true"></span>Export accepted scans</a>
           <button id="clear-log" class="danger-button" type="button" disabled>Clear log</button>
         </div>
       </div>
+      <section class="card attendance-panel" aria-labelledby="attendance-title">
+        <h2 id="attendance-title">AgentBook attendance</h2>
+        <p id="agentbook-state" role="status">Loading AgentBook status…</p>
+        <p>Process accepted scans whenever the list is ready, including after the event. New scans require a new preview. Scanner results and the accepted CSV record capture only.</p>
+        <div class="attendance-controls">
+          <button id="connect-agentbook" class="secondary-button" type="button">Verify / log in to AgentBook</button>
+          <button id="resume-agentbook" class="secondary-button" type="button" disabled>Resume approved paused jobs</button>
+          <button id="refresh-attendance" class="secondary-button" type="button">Refresh attendance</button>
+        </div>
+        <form id="attendance-preview-form" class="attendance-controls">
+          <label for="attendance-event">Event for this batch <select id="attendance-event" required></select></label>
+          <button id="preview-attendance" class="secondary-button" type="submit">Preview accepted scans</button>
+        </form>
+        <label for="attendance-history">Recent batches <select id="attendance-history"><option value="">Select a batch</option></select></label>
+        <div id="attendance-batch" hidden>
+          <h3 id="attendance-batch-title"></h3>
+          <p id="attendance-batch-summary" role="status"></p>
+          <p id="attendance-performance"></p>
+          <form id="attendance-start-form" class="attendance-controls">
+            <label id="attendance-confirm-label" for="attendance-confirm">Type MARK PRESENT to authorize attendance for this preview
+              <input id="attendance-confirm" autocomplete="off" spellcheck="false">
+            </label>
+            <button id="start-attendance" class="camera-button" type="submit">Start batch</button>
+          </form>
+          <p>Each ticket is submitted at most once and verified independently. Uncertain results require manual review and are never automatically retried.</p>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Attendance batch results">
+            <table class="admin-table"><thead><tr><th scope="col">Ticket ID</th><th scope="col">AgentBook result</th><th scope="col">Confirmed time</th></tr></thead><tbody id="attendance-results"></tbody></table>
+          </div>
+        </div>
+        <p id="attendance-message" role="status"></p>
+      </section>
       <div class="admin-toolbar" role="group" aria-label="Scan log view">
         <div class="admin-filter-group">
           <details class="admin-popover" id="events-menu">

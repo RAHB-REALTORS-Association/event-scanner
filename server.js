@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
+import { createBatchAdmin } from './batch-admin.js';
 import { attendanceMode, createAttendance, stopAdapters } from './attendance.js';
 import { createAccess } from './access.js';
 import { RequestError, readJson } from './http.js';
@@ -17,14 +18,17 @@ mkdirSync(dataDir, { recursive: true });
 
 const access = createAccess();
 const agentbookMode=attendanceMode();
-const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents,agentbookMode);
+const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents,agentbookMode,{adminOnly:true});
 const attendance=createAttendance(scans,{mode:agentbookMode});
-setInterval(()=>attendance.tick().catch(()=>{}),1000).unref();
+const batchAdmin=createBatchAdmin(scans,attendance,{mode:agentbookMode});
+setInterval(()=>{if(!batchAdmin.state().busy)void attendance.tick().catch(()=>{});},1000).unref();
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/kiosk', ['kiosk.html', 'text/html; charset=utf-8']],
   ['/admin', ['admin.html', 'text/html; charset=utf-8']],
+  ['/admin-attendance.js', ['admin-attendance.js', 'text/javascript; charset=utf-8']],
+  ['/admin-attendance.css', ['admin-attendance.css', 'text/css; charset=utf-8']],
   ['/admin.js', ['admin.js', 'text/javascript; charset=utf-8']],
   ['/log-table.js', ['log-table.js', 'text/javascript; charset=utf-8']],
   ['/session.js', ['session.js', 'text/javascript; charset=utf-8']],
@@ -42,7 +46,7 @@ const assets = new Map([
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
 
 // Keep kiosk startup compatible with devices still controlled by the previous service worker.
-for (const path of ['/styles.css', '/app.js', '/camera.js', '/scan-feedback.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js', '/attendance-ui.js']) {
+for (const path of ['/styles.css', '/app.js', '/camera.js', '/scan-feedback.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js']) {
   assets.set(`/kiosk-assets${path}`, assets.get(path));
 }
 
@@ -68,16 +72,38 @@ const server = createServer(async (request, response) => {
     const [path, query] = (request.url ?? '/').split('?');
     const role = /^\/api\/session\/(operator|admin)$/.exec(path)?.[1];
     if (role && request.method === 'GET') {
-      return json(response, 200, { ...access.requireSession(request, role), attendanceMode: agentbookMode });
+      return json(response, 200, access.requireSession(request, role));
     }
     if (role && request.method === 'POST') {
       const body = await readJson(request, 1024);
-      return json(response, 200, { ...access.unlock(request, response, role, body?.pin), attendanceMode: agentbookMode });
+      return json(response, 200, access.unlock(request, response, role, body?.pin));
     }
     if (role && request.method === 'DELETE') {
       await readJson(request, 1024);
       access.lock(request, response, role);
       return json(response, 200, { ok: true });
+    }
+    if(path.startsWith('/api/admin/agentbook')) {
+      access.requireSession(request,'admin');
+      if(path==='/api/admin/agentbook' && request.method==='GET')
+        return json(response,200,{...batchAdmin.state(),worker:attendance.state(),eventIds:[...access.allowedEvents]});
+      if(path==='/api/admin/agentbook/batches' && request.method==='GET')
+        return json(response,200,{batches:scans.attendanceBatches()});
+      if(path==='/api/admin/agentbook/preview' && request.method==='POST') {
+        const body=await readJson(request,1024);
+        return json(response,201,scans.previewAttendanceBatch(body?.eventId));
+      }
+      if(path==='/api/admin/agentbook/connect' && request.method==='POST') {
+        await readJson(request,1024);batchAdmin.connect();
+        return json(response,202,batchAdmin.state());
+      }
+      const batchRoute=/^\/api\/admin\/agentbook\/batches\/([a-f0-9-]{36})(\/start)?$/.exec(path);
+      if(batchRoute && !batchRoute[2] && request.method==='GET')
+        return json(response,200,scans.attendanceBatch(batchRoute[1]));
+      if(batchRoute?.[2] && request.method==='POST') {
+        const body=await readJson(request,1024);batchAdmin.start(batchRoute[1],body?.confirmation);
+        return json(response,202,scans.attendanceBatch(batchRoute[1]));
+      }
     }
     if(path==='/api/admin/attendance' && request.method==='GET') {
       access.requireSession(request,'admin');
@@ -87,12 +113,12 @@ const server = createServer(async (request, response) => {
       access.requireSession(request,'admin');
       await readJson(request,1024);
       const state=attendance.state();
-      if(state.mode==='off'||state.busy)return json(response,409,{error:'Read-only inspection is disabled or busy.'});
+      if(state.mode==='off'||state.busy||batchAdmin.state().busy)return json(response,409,{error:'AgentBook is disabled or busy.'});
       void attendance.resume();
       return json(response,202,attendance.state());
     }
     if(request.method==='POST' && path==='/api/attendance/status') {
-      access.requireSession(request,'operator');
+      access.requireSession(request,'admin');
       const body=await readJson(request,4096);
       return json(response,200,{mode:agentbookMode,writesEnabled:agentbookMode==='live',results:scans.attendanceStatus(body?.ids)});
     }

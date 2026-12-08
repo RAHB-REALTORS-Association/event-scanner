@@ -31,7 +31,7 @@ function runPython(module, job, env, { timeoutMs = 150000, mode = 'inspect' } = 
     const child = spawn(env.AGENTBOOK_PYTHON || 'python3', ['-m', module], {
       cwd: new URL('.', import.meta.url),
       detached: process.platform !== 'win32',
-      env: { ...Object.fromEntries(Object.entries(env).filter(([key]) => runtimeKeys.has(key))), CHECKIN_MODE: mode, AGENTBOOK_MODE: mode, AGENTBOOK_ALLOWED_EVENTS: env.EVENT_IDS??'', AGENTBOOK_CONFIRM_WRITES: mode==='live'?'yes':'no' },
+      env: { ...Object.fromEntries(Object.entries(env).filter(([key]) => runtimeKeys.has(key))), ...(module==='agentbook.login'?{AGENTBOOK_USERNAME:env.AGENTBOOK_USERNAME,AGENTBOOK_PASSWORD:env.AGENTBOOK_PASSWORD}:{}), CHECKIN_MODE: mode, AGENTBOOK_MODE: mode, AGENTBOOK_ALLOWED_EVENTS: env.EVENT_IDS??'', AGENTBOOK_CONFIRM_WRITES: mode==='live'?'yes':'no' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     activeChildren.add(child);
@@ -74,6 +74,10 @@ export function runInspection(job, env = process.env, options) {
 
 export function runAttendance(job, env = process.env) {
   return runPython('agentbook.inspect',{eventId:job.eventId,ticketId:job.ticketId},env,{mode:job.mode});
+}
+
+export function runPasswordLogin(env = process.env) {
+  return runPython('agentbook.login', {}, env);
 }
 
 export function runSessionProbe(env = process.env) {

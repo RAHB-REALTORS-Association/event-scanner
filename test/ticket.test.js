@@ -1,6 +1,7 @@
+import { approvedAttendanceQr } from '../attendance-qr.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseTicket, splitScans, approvedAttendanceQr } from '../public/ticket.js';
+import { parseTicket, splitScans } from '../public/ticket.js';
 
 const qr = 'https://agentbook.com/app/events/TestEvent1?mark_present=000303';
 

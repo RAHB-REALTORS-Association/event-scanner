@@ -87,9 +87,9 @@ test('a fresh QR cannot replace a review lock for an uncertain attempt',async t=
 test('schema3 migration preserves old review job as inspect, never live',t=>{
  const dir=mkdtempSync(join(tmpdir(),'live-migration-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const path=join(dir,'test.sqlite');
  const before=openScans(path,new Set(['E']),'inspect');before.saveBatch([make('1')]);const job=before.claimAttendance();before.finishAttendance(job,{status:'review',message:'historical review',timings:{}});
- const db=new DatabaseSync(path);db.exec(`CREATE TABLE old_jobs AS SELECT event_id,ticket_id,status,message,timings,created_at,completed_at FROM attendance_jobs;DROP TABLE attendance_jobs;ALTER TABLE old_jobs RENAME TO attendance_jobs;PRAGMA user_version=3;`);db.close();
+ const db=new DatabaseSync(path);db.exec(`DROP TABLE attendance_batch_items;DROP TABLE attendance_batches;CREATE TABLE old_jobs AS SELECT event_id,ticket_id,status,message,timings,created_at,completed_at FROM attendance_jobs;DROP TABLE attendance_jobs;ALTER TABLE old_jobs RENAME TO attendance_jobs;PRAGMA user_version=3;`);db.close();
  const after=openScans(path,new Set(['E']),'live',{liveEnabledAt:stamp});assert.equal(after.claimAttendance('live'),undefined);
- const check=new DatabaseSync(path);const row=check.prepare('SELECT mode,status,attempted FROM attendance_jobs').get();assert.equal(row.mode,'inspect');assert.equal(row.status,'review');assert.equal(row.attempted,0);assert.equal(check.prepare('PRAGMA user_version').get().user_version,4);check.close();
+ const check=new DatabaseSync(path);const row=check.prepare('SELECT mode,status,attempted FROM attendance_jobs').get();assert.equal(row.mode,'inspect');assert.equal(row.status,'review');assert.equal(row.attempted,0);assert.equal(check.prepare('PRAGMA user_version').get().user_version,5);check.close();
 });
 test('event removed from server allowlist cannot reach the live runner',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'live-events-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const path=join(dir,'test.sqlite');

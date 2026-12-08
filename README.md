@@ -44,7 +44,7 @@ Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session co
 
 **Scan queued** means the scan is stored on the device. **Ticket logged** means the server accepted it. **Ticket already logged** means that ticket already has an accepted scan for this event. If two offline stations scan the same ticket, the first scan to sync is accepted. **Event not allowed** means the code is outside the configured event list. Wait for **0 queued** on each station before exporting the final log.
 
-The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. With the default `AGENTBOOK_MODE=off`, it does not look the ticket up in AgentBook. Optional inspect mode checks the exact ticket in a verified Cornerstone session; it never submits attendance.
+The app extracts the event ID and `mark_present` ticket ID from AgentBook event QR URLs. Validation checks the QR format and the event allowlist. With the default `AGENTBOOK_MODE=off`, it does not look the ticket up in AgentBook. AgentBook processing is available separately in Admin; scanner capture never starts attendance jobs.
 
 ## Self-serve kiosk
 
@@ -72,88 +72,126 @@ Run `npm test` to check QR parsing, suffix handling, PIN permissions, migration,
 
 Coolify starts with a separate central log. Drain any queued LAN-preview scans before switching URLs and export that preview's CSV if you need its records for reconciliation.
 
-## Combined Cornerstone AgentBook integration
+## AgentBook attendance — admin batches
 
-This branch preserves the scanner/offline/admin/CSV application and incorporates
-Cornerstone check-in's observed-UI adapter. **Live support requires explicit server opt-in; the default remains off.**
-`Ticket logged` records capture only. The separate AgentBook result can report
-`Verified already present`, `Modal inspected — not submitted`, a login requirement,
-or manual review. Neither scan acceptance nor modal inspection means attendance
-was changed. CSV remains a capture/reconciliation export, not confirmed attendance.
+The scanner and kiosk are unchanged from upstream `main`, including offline
+capture, camera, wake lock and sound/haptic feedback. AgentBook is an optional
+server/admin add-on. **Ticket logged** and the accepted-scans CSV mean capture,
+not verified attendance. Scanning never starts an AgentBook job in any mode.
 
-Default operation needs Node only. For optional local read-only inspection:
+### Configure privately
+
+Defaults are `AGENTBOOK_MODE=off` and `AGENTBOOK_CONFIRM_WRITES=no`. No deployed
+configuration has been changed. For local read-only testing install the adapter:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r agentbook/requirements-dev.txt
 .venv/bin/python -m playwright install chromium
+```
+
+Configure the Node runtime in a private `.env` (see `.env.example`):
+
+```env
+AGENTBOOK_MODE=inspect
+AGENTBOOK_CONFIRM_WRITES=no
+AGENTBOOK_PYTHON=/absolute/path/to/.venv/bin/python
+AGENTBOOK_STORAGE_STATE=./private/agentbook-state.json
+AGENTBOOK_USERNAME=
+AGENTBOOK_PASSWORD=
+```
+
+Set username/email and password as **masked runtime secrets**, never build
+variables or committed files. The application never returns them through an API,
+logs them, saves them in SQLite, or passes them to attendance-processing children.
+No username/password fields are exposed to scanner operators. The admin login
+button uses these server-configured secrets.
+
+The state file is an authentication secret. For headless login its parent must be
+a private writable persistent directory owned by the service user (UID 1000 in
+the container). Sessions are saved atomically with file mode 0600 only after
+Cornerstone is verified twice. A read-only secret mount supports reuse of an
+existing state but cannot refresh it; use a writable restricted session directory
+when enabling password login. Do not make it world-readable or bake it into an
+image. The image includes Python/Chromium; default off operation requires Node only
+outside Docker. The existing `/app/data` SQLite volume must remain attached.
+
+Start with `node --env-file=.env server.js`. In Admin, **Verify / log in to
+AgentBook** first probes the saved session. If verification fails and credentials
+are configured, it attempts one headless password login, selects Cornerstone and
+independently probes the saved state. Password attempts are limited to one per
+minute and are not automatically looped. CAPTCHA, 2FA, invalid credentials,
+changed vendor UI or an unverified instance block processing. If a challenge
+requires a person, an authorized administrator can use the existing standalone
+helper in an appropriate browser environment:
+
+```sh
 AGENTBOOK_STORAGE_STATE=./private/agentbook-state.json .venv/bin/python -m agentbook.bootstrap
 ```
 
-Complete authorized login/2FA in the visible browser, then type `READY` in its
-terminal. The helper selects and verifies Cornerstone and saves private state.
-Never share or commit that file. In local runtime configuration set
-`AGENTBOOK_MODE=inspect`, `AGENTBOOK_PYTHON` to the absolute `.venv/bin/python` path,
-and `AGENTBOOK_STORAGE_STATE` to the private file. Keep station/admin PINs private.
-Run Node with the existing env-file command. Inspect mode never submits attendance.
-The optional live path is described below; no deployed settings have been changed.
+No automation bypasses a challenge. Keep the verified state private when
+transferring it into a restricted server secret directory.
 
-The Docker image includes the optional Python/Chromium runtime. Mount authorized
-state read-only at `/secrets/agentbook-state.json`; do not bake it into the image.
-The runtime still defaults off. Continue to deploy a single replica with the
-existing persistent `/app/data` volume; do not replace or detach it.
+### Process the scanned-ticket list
 
-Tests: `npm test` and `.venv/bin/python -m pytest -q`. Python browser fixtures
-use local HTML/intercepted requests, not AgentBook. See [INTEGRATION.md](INTEGRATION.md)
-for architecture, review, migration, safety limits and the full changed-file list.
+1. Unlock Admin. Wait for **0 queued** on stations if this is the final event batch.
+2. Under **AgentBook attendance**, select one authorized event and choose
+   **Preview accepted scans**. This snapshots the current accepted log, including
+   historical/offline-synced receipts. Duplicate attempts and wrong-event scans
+   are excluded. Numeric ticket IDs preserve leading zeroes. Unsupported IDs are
+   listed without submission. The server constructs the approved event/ticket URL;
+   arbitrary client ticket lists and URLs cannot authorize jobs.
+3. Review the event, mode, count and ticket list. New scans arriving afterward
+   require a new preview. Previews expire after ten minutes; each is capped at
+   5000 tickets, with the first 200 displayed in Admin.
+4. In inspect mode choose **Inspect batch — no attendance writes**. A new login
+   and Cornerstone preflight is required before jobs enter the queue. Each job
+   checks the exact ticket and modal without submitting.
+5. Live processing requires deliberate trusted runtime configuration
+   `AGENTBOOK_MODE=live` plus `AGENTBOOK_CONFIRM_WRITES=yes` and a configured private
+   state path. The admin must also type **MARK PRESENT** for the exact preview.
+   Use only approved dummy tickets during validation. No live configuration is
+   activated by this code change, login button or preview.
+6. Inspect recent batches and per-ticket results. `Verified present` requires one
+   modal submit followed by independent saved-status read-back. `Verified already
+   present` needs no write. A click timeout, crash or missing confirmation stays
+   manual review, with no retry from a rescan, overlapping batch, clear or restart.
 
-If AgentBook expires, complete the authorized login helper again and replace the
-mounted state securely. In Admin choose **Resume AgentBook inspections**. The
-server verifies login and Cornerstone before resuming paused inspections; manual
-review jobs remain blocked. This action cannot submit attendance.
+Create a batch after the event or as soon as scans have synced; there is no
+background rule that automatically authorizes future scans. Batches run serially
+and continue after the admin page closes. Session expiry pauses affected jobs.
+Verify/login again, then **Resume approved paused jobs** to resume only known
+unattempted jobs in this server run. Review locks remain blocked. Restarting
+interrupts started batches and stops pending jobs for review; never restart to
+replay them. Clearing the log invalidates draft membership and retains attendance
+history and review locks.
 
-## Local guarded live add-on
+Inspection history is never promoted to a write. A separately approved live batch
+may create a live job for the same accepted ticket. A batch may replace a previous
+input rejection only when the server knows no submission was attempted. Existing
+verified or uncertain live jobs are never resubmitted.
 
-Event Scanner remains the main application; AgentBook is an optional add-on. The
-operator/kiosk PIN, event allowlist, camera, offline capture, admin filters and CSV
-continue to work. No deployment was changed to enable writes.
+### Timing, tests and limits
 
-After authorized login with the bootstrap helper, a local operator may explicitly
-configure the server for an approved test event:
+The admin reports queue-to-independent-confirmation milliseconds and P50/P95/P99
+for **new verified submissions owned by that batch**. Previously processed tickets
+retain their status but do not count as that batch's new submissions or speed.
+Timing starts when the authorized job is queued after preflight; it excludes time
+between the physical event scan and later batch authorization. Small samples and
+synthetic tests do not establish production performance.
 
-```env
-AGENTBOOK_MODE=live
-AGENTBOOK_CONFIRM_WRITES=yes
-AGENTBOOK_STORAGE_STATE=./private/agentbook-state.json
-# Set EVENT_IDS to the approved event(s), and AGENTBOOK_PYTHON to your venv Python.
-```
+Run `npm test` and `.venv/bin/python -m pytest -q`. All current development tests
+use temporary databases, synthetic subprocesses and intercepted/local browser
+fixtures. Current password login is tested against the observed form fixture,
+not a real account. The previous standalone real attendance test is historical
+evidence, not verification of this batch workflow in production. Writes must
+remain disabled until controlled real login, Cornerstone selection and one
+approved dummy-ticket submission/read-back are verified.
 
-Start the server using the existing `node --env-file=.env server.js` command.
-These are instructions for deliberate opt-in; `.env.example` stays off/no. Live
-mode writes to AgentBook even when the application runs locally. Use approved
-test tickets for local validation. This change was tested only with local fixtures
-and synthetic adapters, not a new real attendance submission or deployment.
-
-- Scan the full approved HTTPS AgentBook event QR. Bare IDs remain capture-only
-  for live attendance; missing/mismatched QR input cannot submit.
-- Cornerstone and exact ticket/status are checked before one modal submission.
-  Green verified attendance requires an independent query-free saved-status read.
-- Inspect jobs never become live jobs. A new explicit eligible QR scan can create
-  a separate live job for a previously inspected ticket without replaying its history.
-- Old offline payloads, bad-clock scans and live pending jobs predating server
-  startup require review; restarting/refreshing login cannot auto-submit that backlog.
-- Session recovery resumes only same-run, unattempted paused jobs of the active
-  mode after login/Cornerstone verification. Uncertain attempts remain review and
-  cannot be retried by rescanning, restarting, clearing the capture log or resuming.
-- A fresh eligible QR may replace only an input-rejected job known never attempted.
-- The full QR is retained on the device while offline/queued, discarded after
-  acknowledgment, and never stored in server SQLite or printed in logs. Device
-  receipts retain event/ticket IDs as before.
-- `confirmed_ms` measures server acceptance through saved-status confirmation,
-  including queue time. Click duration alone is not check-in speed. Synthetic
-  tests do not establish production throughput or an AgentBook SLA.
-
-The operator and kiosk display the configured add-on mode. Use `AGENTBOOK_MODE=off`
-to stop automation or `inspect` for read-only checks; neither mode can submit.
-
-Upstream scan feedback provides audible and haptic confirmation; its controls remain unchanged.
+Schema v5 adds batch snapshots and job-ownership history without deleting scans
+or old canonical locks. Older application versions reject v5; do not force the
+version number backward. Back up with SQLite online backup before upgrade and
+test restoration on a copy. This remains a single-process, single-replica pilot
+using shared role PINs, not individual staff SSO. No new queue service or database
+platform has been introduced. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) and
+[INTEGRATION.md](INTEGRATION.md) for evidence, remaining gates and changed files.

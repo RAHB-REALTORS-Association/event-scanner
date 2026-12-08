@@ -15,3 +15,8 @@
 !agentbook/requirements.txt
 !agentbook/bootstrap.py
 !agentbook/probe.py
+
+!batches.js
+!batch-admin.js
+!attendance-qr.js
+!agentbook/login.py

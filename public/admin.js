@@ -1,3 +1,4 @@
+import { setupAttendance } from './admin-attendance.js';
 import { bindUnlock, requestJson, sendJson } from './session.js';
 import { CLEAR_LOG_CONFIRMATION } from './ticket.js';
 import { setupLogTable } from './log-table.js';
@@ -19,6 +20,7 @@ const clearMessage = document.querySelector('#clear-message');
 const cancelClear = document.querySelector('#cancel-clear');
 const confirmClear = document.querySelector('#confirm-clear');
 const numberFormat = new Intl.NumberFormat();
+const attendancePanel=setupAttendance();
 let session;
 let before;
 let snapshot;
@@ -43,6 +45,7 @@ function entryCount(total) {
 }
 
 function showGate(message = '') {
+  attendancePanel.setActive(false);
   session = undefined;
   before = null;
   snapshot = null;
@@ -100,6 +103,7 @@ async function load(cursor = null, notice = '') {
 }
 
 function showLog(access) {
+  attendancePanel.setActive(true);
   session = access;
   gate.hidden = true;
   log.hidden = false;
@@ -182,22 +186,3 @@ window.addEventListener('pageshow', checkExpiry);
 requestJson('/api/session/admin').then(showLog).catch((error) => {
   if (error.status === 503) gateMessage.textContent = error.message;
 });
-
-const resumeAgentbook=document.querySelector('#resume-agentbook');
-async function checkAgentbook() {
-  if(!session)return;
-  try {
-    const state=await requestJson('/api/admin/attendance');
-    resumeAgentbook.disabled=state.mode==='off'||state.busy;
-    const messages={checking:'Verifying AgentBook login and Cornerstone…',ready:'AgentBook verified; paused pre-submit jobs resumed. Review jobs were not replayed.',failed:'AgentBook login/Cornerstone verification failed. Complete authorized login, then try again.'};
-    if(messages[state.recovery])logMessage.textContent=messages[state.recovery];
-  } catch {resumeAgentbook.disabled=true;}
-}
-resumeAgentbook.addEventListener('click',async()=>{
-  resumeAgentbook.disabled=true;
-  try {
-    await requestJson('/api/admin/attendance/resume',sendJson('POST',{}));
-    await checkAgentbook();
-  } catch(error){logMessage.textContent=error.status?error.message:'Unable to verify AgentBook session.';}
-});
-setInterval(()=>{void checkAgentbook();},4000);

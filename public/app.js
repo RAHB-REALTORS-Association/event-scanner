@@ -1,5 +1,4 @@
-import { attendanceLabel, createKioskFeedbackTimer } from './attendance-ui.js';
-import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, approvedAttendanceQr, parseTicket, splitScans } from './ticket.js';
+import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, parseTicket, splitScans } from './ticket.js';
 import { acknowledgeScans, pendingScans, randomId, saveScans, scanHistory } from './storage.js';
 import { setupCamera } from './camera.js';
 import { setupScanFeedback } from './scan-feedback.js';
@@ -30,8 +29,8 @@ const readyTitle = title.textContent;
 const readyDetail = detail.textContent;
 const scanFeedback = setupScanFeedback(document.querySelector('#scan-sound'));
 const kioskFeedback = {
-  queued: ['Ticket received', 'Attendance is not yet verified. Ask an attendant if needed.'],
-  saved: ['Attendance verified', 'AgentBook confirms this ticket is present.'],
+  queued: ['Ticket received', 'Your scan is saved on this device while it syncs.'],
+  saved: ['You’re checked in', 'You can put your ticket away.'],
   duplicate: ['Ticket already scanned', 'Ask an attendant if you need help.'],
   error: ['Check-in needs help', 'Try your event ticket again or ask an attendant.'],
 };
@@ -70,12 +69,7 @@ let latestId;
 let access;
 let stationSuffix;
 let glow;
-let attendanceByScan=new Map();
-const kioskTimer = createKioskFeedbackTimer(shownScan => {
-  if (latestId !== shownScan) return;
-  latestId = undefined;
-  feedback('ready', readyTitle, readyDetail);
-});
+let feedbackReset;
 
 try {
   const saved = localStorage.getItem('scan-suffix');
@@ -95,8 +89,16 @@ suffix?.addEventListener('change', () => {
 
 function feedback(state, headline, message) {
   if (kiosk) {
-    if (state !== 'ready') [headline, message] = kioskFeedback[state];
-    kioskTimer.update({ scanId: latestId, state, headline, message });
+    clearTimeout(feedbackReset);
+    if (state !== 'ready') {
+      [headline, message] = kioskFeedback[state];
+      const shownScan = latestId;
+      feedbackReset = setTimeout(() => {
+        if (latestId !== shownScan) return;
+        latestId = undefined;
+        feedback('ready', readyTitle, readyDetail);
+      }, state === 'queued' ? 7000 : 4000);
+    }
   }
   const changed = stage.dataset.result !== state || title.textContent !== headline || detail.textContent !== message;
   if (stage.dataset.result !== state) stage.dataset.result = state;
@@ -124,8 +126,6 @@ function rememberSession(session) {
 function grantAccess(session) {
   const wasLocked = !access;
   access = session;
-  const modeLabel=document.querySelector('#attendance-mode');
-  if(modeLabel)modeLabel.textContent=session.attendanceMode==='live'?'Live attendance check-in is enabled for new approved QR scans.':session.attendanceMode==='inspect'?'AgentBook inspection only — attendance is not changed.':'Capture only — AgentBook attendance is not changed.';
   rememberSession(session);
   if (!wasLocked) return;
   if (suffix) suffix.value = stationSuffix ?? session.defaultSuffix;
@@ -201,14 +201,10 @@ function renderRecent() {
     if (scan.id !== latestId) continue;
     const message = scan.eventId ? `${scan.ticketId} · Event ${scan.eventId}` : scan.ticketId;
     if (scan.pending) feedback('queued', 'Scan queued', message);
+    else if (scan.outcome === 'duplicate') feedback('duplicate', 'Ticket already logged', message);
     else if (scan.outcome === 'invalid_event') feedback('error', 'Event not allowed', message);
     else if (scan.outcome === 'cleared') feedback('error', 'Scan was cleared from the log', message);
-    else {
-      const attendance=attendanceByScan.get(scan.id);
-      const verified=['success','already_present'].includes(attendance?.status);
-      const problem=['review','session_expired','paused','unsupported'].includes(attendance?.status);
-      feedback(verified?'saved':problem?'error':'queued',verified?'Attendance verified':scan.outcome==='duplicate'?'Ticket already logged':'Ticket logged',`${message} · ${attendanceLabel(attendance?.status)}`);
-    }
+    else feedback('saved', 'Ticket logged', message);
     break;
   }
   const count = `${pending} queued`;
@@ -234,10 +230,6 @@ function renderRecent() {
     status.dataset.pending = String(Boolean(scan.pending));
     status.dataset.outcome = scan.pending ? 'queued' : scan.outcome ?? 'accepted';
     status.textContent = scan.pending ? 'Queued' : SCAN_OUTCOMES[status.dataset.outcome];
-    const attendance=document.createElement('small');
-    attendance.className='scan-meta';
-    attendance.textContent=scan.pending?'Awaiting sync — AgentBook not checked':attendanceLabel(attendanceByScan.get(scan.id)?.status);
-    info.append(attendance);
     row.append(info, status);
     return row;
   });
@@ -307,7 +299,7 @@ async function sync() {
       grantAccess(await requestJson('/api/session/operator'));
     }
     while (batch.length) {
-      const scans = batch.map(({ id, stationId, scannedAt, ticketId, eventId, qrUrl }) => ({ id, stationId, scannedAt, ticketId, eventId, qrUrl }));
+      const scans = batch.map(({ id, stationId, scannedAt, ticketId, eventId }) => ({ id, stationId, scannedAt, ticketId, eventId }));
       const { results } = await requestJson('/api/scans', sendJson('POST', { scans }));
       if (!Array.isArray(results) || results.length !== scans.length ||
           !scans.every((scan, index) => scan.id === results[index]?.id && Object.hasOwn(SCAN_OUTCOMES, results[index].outcome))) {
@@ -319,12 +311,6 @@ async function sync() {
       }
       await refresh();
       batch = await pendingScans();
-    }
-    const ids=recent.filter(scan=>!scan.pending).map(scan=>scan.id);
-    if(ids.length) {
-      const result=await requestJson('/api/attendance/status',sendJson('POST',{ids}));
-      attendanceByScan=new Map(result.results.map(item=>[item.id,item]));
-      renderRecent();
     }
     renderConnection('connected', 'Connected');
   } catch (error) {
@@ -354,8 +340,7 @@ function submit(raw, requireEvent = false) {
     return;
   }
   latestId = randomId();
-  const qrUrl=approvedAttendanceQr(raw.trim(),eventId,ticket.ticketId)?raw.trim():undefined;
-  unsaved.push({ ...ticket, eventId, qrUrl, id: latestId, scannedAt: new Date().toISOString() });
+  unsaved.push({ ...ticket, eventId, id: latestId, scannedAt: new Date().toISOString() });
   if (writeFailed) renderStorage();
   void saveLocally();
 }

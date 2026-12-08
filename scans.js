@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { RequestError } from './http.js';
-import { BATCH_SIZE, isIdentifier, approvedAttendanceQr } from './public/ticket.js';
+import { BATCH_SIZE, isIdentifier } from './public/ticket.js';
+
+import { approvedAttendanceQr } from './attendance-qr.js';
+import { migrateBatches, createBatchStore } from './batches.js';
 
 const PAGE_SIZE = 50;
 const SORT_COLUMNS = new Map([
@@ -32,7 +35,7 @@ function migrate(db) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const { user_version: version } = db.prepare('PRAGMA user_version').get();
-    if (version < 0 || version > 4) throw new Error('Unsupported scanner database version.');
+    if (version < 0 || version > 5) throw new Error('Unsupported scanner database version.');
     if (version === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS scans (
@@ -83,6 +86,7 @@ function migrate(db) {
         PRAGMA user_version=4;
       `);
     }
+    if (version < 5) migrateBatches(db);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -90,10 +94,12 @@ function migrate(db) {
   }
 }
 
-export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEnabledAt = new Date().toISOString() } = {}) {
+export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEnabledAt = new Date().toISOString(), adminOnly = false } = {}) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 3000;');
   migrate(db);
+
+  const batches = createBatchStore(db, allowedEvents, attendanceMode);
 
   const insert = db.prepare(`
     INSERT INTO scans (id, event_id, ticket_id, station_id, scanned_at, received_at, outcome)
@@ -130,7 +136,7 @@ export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEna
         if (!allowedEvents.has(eventId)) outcome = 'invalid_event';
         else if (claimed.get(eventId, ticketId)) outcome = 'duplicate';
         insert.run(id, eventId, ticketId, stationId, scannedAt, receivedAt, outcome);
-        if ((outcome === 'accepted' || (outcome === 'duplicate' && attendanceMode==='live')) && ['inspect','live'].includes(attendanceMode)) {
+        if (!adminOnly && (outcome === 'accepted' || (outcome === 'duplicate' && attendanceMode==='live')) && ['inspect','live'].includes(attendanceMode)) {
           const paused=Boolean(db.prepare("SELECT 1 FROM attendance_jobs WHERE status IN ('session_expired','paused') AND mode=? LIMIT 1").get(attendanceMode));
           const numeric=/^[0-9]{1,24}$/.test(ticketId);
           const validQr=approvedAttendanceQr(qrUrl,eventId,ticketId);
@@ -258,6 +264,7 @@ export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEna
       .map(row=>({...row,timings:JSON.parse(row.timings??'{}')}));
   }
   function recoverAttendance() {
+    if (adminOnly) batches.recover();
     db.prepare("UPDATE attendance_jobs SET status='review',message='Job interrupted or predates live startup; manual review required' WHERE status='processing' OR (mode='live' AND status IN ('queued','paused','session_expired') AND created_at < ?)").run(liveEnabledAt);
   }
   function claimAttendance(mode = attendanceMode) {
@@ -265,7 +272,7 @@ export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEna
     try {
       const paused=db.prepare("SELECT 1 FROM attendance_jobs WHERE status IN ('session_expired','paused') AND mode=? LIMIT 1").get(mode);
       const eligible=[...allowedEvents];
-      const job=paused||!eligible.length?undefined:db.prepare(`SELECT event_id AS eventId,ticket_id AS ticketId,mode,created_at AS createdAt FROM attendance_jobs WHERE status='queued' AND mode=? AND event_id IN (${eligible.map(()=>'?').join(',')}) ORDER BY created_at LIMIT 1`).get(mode,...eligible);
+      const job=paused||!eligible.length?undefined:db.prepare(`SELECT event_id AS eventId,ticket_id AS ticketId,mode,created_at AS createdAt FROM attendance_jobs WHERE status='queued' AND mode=? ${adminOnly ? `AND EXISTS(SELECT 1 FROM attendance_batch_items i JOIN attendance_batches b ON b.id=i.batch_id WHERE i.event_id=attendance_jobs.event_id AND i.ticket_id=attendance_jobs.ticket_id AND b.mode=attendance_jobs.mode AND b.status='running' AND i.eligible=1)` : ''} AND event_id IN (${eligible.map(()=>'?').join(',')}) ORDER BY created_at LIMIT 1`).get(mode,...eligible);
       if(job)db.prepare("UPDATE attendance_jobs SET status='processing',attempted=CASE mode WHEN 'live' THEN 1 ELSE 0 END,message='Checking AgentBook ticket' WHERE event_id=? AND ticket_id=? AND mode=?").run(job.eventId,job.ticketId,job.mode);
       db.exec('COMMIT');return job;
     } catch(error) {db.exec('ROLLBACK');throw error;}
@@ -284,5 +291,5 @@ export function openScans(path, allowedEvents, attendanceMode = 'off', { liveEna
     // review jobs are deliberately excluded from replay.
     db.prepare("UPDATE attendance_jobs SET status='queued',message='Waiting for AgentBook job after verified login' WHERE status IN ('session_expired','paused') AND attempted=0 AND mode=?").run(mode);
   }
-  return { saveBatch, page, clear, csv, attendanceStatus, recoverAttendance, claimAttendance, finishAttendance, resumeAttendance };
+  return { saveBatch, page, clear, csv, attendanceStatus, recoverAttendance, claimAttendance, finishAttendance, resumeAttendance, ...batches.api };
 }
