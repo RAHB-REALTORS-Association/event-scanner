@@ -33,6 +33,15 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
   Missing/duplicate headers, columns or tickets stop safely.
 - Persisted attendance requires a separate query-free read. A successful click,
   accepted scan, offline receipt or inspected modal is not a new check-in.
+- Admin processing is search-first through the observed "Search by name or ticket
+  number" field. Clear stale search state and wait for unfiltered roster data
+  before filling. Only missing/no-exact-result search may use the existing QR
+  route; ambiguity, expiry, unexpected modals and blocked actions stop instead.
+- Reuse one serial browser only within the same immutable batch/event/mode. Each
+  ticket still verifies Cornerstone/session and saved attendance on a new query-free
+  page. The Node owner claims one durable job per correlated NDJSON request.
+  Close on idle, scope change, review/expiry or shutdown. Normal closure sends EOF;
+  timeout/protocol errors force cleanup. Never resend a timed-out request.
 - Never retry uncertain submissions. Interrupted jobs remain review, and expiry
   pauses jobs durably. No automatic replay of old scans during upgrade.
 - Never print/copy tokens, cookies, full QR URLs, attendee details or session JSON.
@@ -42,3 +51,10 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
 - Synthetic preview data and local fixtures only unless a real inspection or
   controlled test is explicitly authorized. Do not deploy or push without scope.
 - Read CODEX_HANDOFF.md, INTEGRATION.md and README.md for current limits and changed-file reasons.
+
+## Current real-test pause
+The operator confirmed the five supplied QR tickets are under Voided Attendees
+and explicitly paused real AgentBook testing while another person tests. Do not
+make further real login/inspection/restore/unvoid/attendance calls until the user
+resumes that testing. Local fixture/build work is permitted. Keep off/no defaults,
+all private session/input files and prior no-replay locks intact.

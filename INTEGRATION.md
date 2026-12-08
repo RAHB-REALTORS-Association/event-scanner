@@ -1,3 +1,86 @@
+# Search-first update
+
+## Search-first implementation — 2026-12-08
+
+Admin batches now use exact ticket search first and the existing QR workflow as
+fallback. The scanner and admin public assets are unchanged. One serial Python
+browser lease is scoped to batch/event/mode; Node keeps durable per-ticket claims,
+canonical locks, timing ownership and correlated single-job requests. A new
+query-free page independently verifies every saved status. No client selects live.
+
+Search clears stale filters, waits for unfiltered roster data, fills the observed
+"Search by name or ticket number" input and validates the exact Ticket Number /
+unique Present header together. It retries only read-only hydration recovery once.
+Missing/no-result search may fall back to QR; ambiguity, expiry, blocked actions
+or unrelated modals stop. A failed search is cleared before QR navigation, and
+independent QR verification resets to a clean query-free unfiltered roster.
+Native scrolling reveals only the matched row action. Modal identity and exactly
+one real submission remain mandatory. Browser reuse can clear only the uniquely
+identified prior ticket modal by query-free navigation, never an unrelated modal.
+
+The serial child is bounded by request size, response size, correlation ID,
+150-second per-ticket deadline and immutable event/mode. Timeouts/crashes/malformed
+output become review without resending. Normal EOF releases Chromium, with a
+five-second force cleanup fallback; scope change, idle, review/expiry and shutdown
+close adapters. The child never receives login credentials or operator/admin PINs.
+
+Baseline: 54 Node / 73 Python. Final local fixtures: 65 Node / 92 Python passed.
+Real browser fixtures verify two distinct saved tickets with one submission each,
+one main event-page load and independent read-backs; missing and broken-search
+QR fallbacks, hydration/retained filters, ambiguity/expiry refusal and unrelated
+modals are covered. Node tests cover canonical HTTP batches, correlation, timeout,
+descendant cleanup, secret isolation, concurrent admission and graceful EOF.
+The local image event-scanner:search-first-local built; disposable-container
+smoke passed non-root startup, PIN/API denials, default off/no, preview, blocked
+write start, receipt/batch persistence and packaged Python/batch/Chromium runtime.
+Review found no important issues. No public/ file changed; schema stays v5.
+
+Five supplied images decoded to five unique approved-shape QR tickets in one
+event. Only canonical IDs and per-image results are stored privately as 0600
+Git-ignored files. User clarified 45 minutes referred to agent usage, not a batch
+rule; no ticket-delay or 45-minute application timer was added.
+
+Real test status: read-only checks of all five returned review before submission.
+The previous control ticket is one of them; its old success/no-replay marker is
+retained. Fresh headless login/Cornerstone verification passed, but the normal
+Attendees view did not expose those exact records. The unchanged pre-search
+8fbbf28 worker reproduced BEFORE SUBMIT / review for the control as well.
+The operator then confirmed the tickets are under Voided Attendees and that
+another person is testing. The user explicitly paused real AgentBook testing.
+Do not perform more login, inspection, restore/unvoid or attendance actions until
+the user resumes that testing and confirms the approved targets/workflow.
+No new attendance submission was attempted for any of these five. Keep identity
+guards and old locks; do not treat missing active attendees as permission to
+restore voided registrations or silently search another lifecycle view.
+
+Production and persistent .env remain off/no. No deployment, push, real-data import
+or production database change was made. The earlier controlled dummy success
+below remains historical evidence, not a successful real search-first write test.
+
+## Files changed for search-first processing
+
+- `.dockerignore` — include the serial runtime modules while excluding private QR/session files.
+- `AGENTS.md` — search/fallback, browser scope, independent verification and no-resend safety rules.
+- `CODEX_HANDOFF.md` — current implementation, tests, real read-only outcome and pending external gate.
+- `Dockerfile` — package the new server batch runner; retain off/no defaults and existing runtime.
+- `INTEGRATION.md` — design/evidence/limits and this full file manifest.
+- `README.md` — automatic admin search flow, session lifecycle, fallback and current test limitation.
+- `agentbook/batch.py` — bounded serial NDJSON scope, one browser lease and duplicate-ticket refusal.
+- `agentbook/tests/test_batch_protocol.py` — trusted mode/event/input gates and browser reuse/no-repeat coverage.
+- `agentbook/tests/test_fallback.py` — existing fallback fixture supports native scrolling.
+- `agentbook/tests/test_search.py` — exact search, hydration, prefix/ambiguity, expiry and modal-scope fixtures.
+- `agentbook/tests/test_search_batch_flow.py` — real intercepted multi-ticket POST/read-back and QR fallback fixtures.
+- `agentbook/worker.py` — search/hydration/scroll helpers, browser lease, QR fallback and independent verification.
+- `attendance.js` — shared secret-isolated adapter spawning and idle runner closure hook.
+- `batch-runner.js` — correlated serial requests, scoped reuse, deadlines, EOF and process-group cleanup.
+- `docs/plans/2026-12-08-search-first-batches.md` — implementation plan and clarified usage-limit scope.
+- `scans.js` — derive trusted owning batch identity for each durable claim without schema change.
+- `server.js` — wire the serial runner only on the server/admin side.
+- `test/batch-runner.test.js` — reuse, scope, correlation, secrets, timeouts, process cleanup and concurrency regressions.
+- `test/live-api.test.js` — synthetic correlated one/two-ticket admin batches with denied operator writes.
+
+---
+
 # Current workflow — 2026-12-08
 
 This update supersedes the historical scan-triggered integration below.

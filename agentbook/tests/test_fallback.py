@@ -11,6 +11,7 @@ class FakeLocator:
         if self.wait_error: raise TimeoutError('modal absent')
     async def count(self): return self.n
     async def click(self, **kw): self.clicked += 1
+    async def scroll_into_view_if_needed(self, **kw): pass
     def filter(self, **kw): return self
     def locator(self, selector): return self
     def get_by_role(self, *args, **kwargs): return self

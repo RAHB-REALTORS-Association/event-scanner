@@ -20,3 +20,6 @@
 !batch-admin.js
 !attendance-qr.js
 !agentbook/login.py
+
+!batch-runner.js
+!agentbook/batch.py

@@ -25,16 +25,23 @@ export function stopAdapters() {
   for (const child of activeChildren) terminate(child);
 }
 
+export function adapterEnvironment(env,mode,module) {
+  return {...Object.fromEntries(Object.entries(env).filter(([key])=>runtimeKeys.has(key))),
+    ...(module==='agentbook.login'?{AGENTBOOK_USERNAME:env.AGENTBOOK_USERNAME,AGENTBOOK_PASSWORD:env.AGENTBOOK_PASSWORD}:{}),
+    CHECKIN_MODE:mode,AGENTBOOK_MODE:mode,AGENTBOOK_ALLOWED_EVENTS:env.EVENT_IDS??'',AGENTBOOK_CONFIRM_WRITES:mode==='live'?'yes':'no'};
+}
+export function spawnAdapter(module,env,mode,batchEvent) {
+  const child=spawn(env.AGENTBOOK_PYTHON||'python3',['-m',module],{
+    cwd:new URL('.',import.meta.url),detached:process.platform!=='win32',
+    env:{...adapterEnvironment(env,mode,module),...(batchEvent?{AGENTBOOK_BATCH_EVENT:batchEvent}:{})},stdio:['pipe','pipe','ignore']});
+  activeChildren.add(child);child.once('close',()=>activeChildren.delete(child));return child;
+}
+export {terminate as terminateAdapter};
+
 function runPython(module, job, env, { timeoutMs = 150000, mode = 'inspect' } = {}) {
   if(mode==='live'&&attendanceMode(env)!=='live')return Promise.resolve(unavailable);
   return new Promise((resolve) => {
-    const child = spawn(env.AGENTBOOK_PYTHON || 'python3', ['-m', module], {
-      cwd: new URL('.', import.meta.url),
-      detached: process.platform !== 'win32',
-      env: { ...Object.fromEntries(Object.entries(env).filter(([key]) => runtimeKeys.has(key))), ...(module==='agentbook.login'?{AGENTBOOK_USERNAME:env.AGENTBOOK_USERNAME,AGENTBOOK_PASSWORD:env.AGENTBOOK_PASSWORD}:{}), CHECKIN_MODE: mode, AGENTBOOK_MODE: mode, AGENTBOOK_ALLOWED_EVENTS: env.EVENT_IDS??'', AGENTBOOK_CONFIRM_WRITES: mode==='live'?'yes':'no' },
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
-    activeChildren.add(child);
+    const child = spawnAdapter(module,env,mode);
     let output = '';
     let stopped = false;
     let done = false;
@@ -94,7 +101,7 @@ export function createAttendance(scans, { mode = 'off', runner = runAttendance, 
     busy = true;
     try {
       const job = scans.claimAttendance(mode);
-      if (!job) return;
+      if (!job) { await runner.close?.(); return; }
       const started=Date.now();
       let result;
       try { result = await runner(job); } catch { result = { status: 'review' }; }

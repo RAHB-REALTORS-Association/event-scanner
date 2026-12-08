@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
+import { createBatchRunner } from './batch-runner.js';
 import { createBatchAdmin } from './batch-admin.js';
 import { attendanceMode, createAttendance, stopAdapters } from './attendance.js';
 import { createAccess } from './access.js';
@@ -19,7 +20,7 @@ mkdirSync(dataDir, { recursive: true });
 const access = createAccess();
 const agentbookMode=attendanceMode();
 const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents,agentbookMode,{adminOnly:true});
-const attendance=createAttendance(scans,{mode:agentbookMode});
+const attendance=createAttendance(scans,{mode:agentbookMode,runner:createBatchRunner()});
 const batchAdmin=createBatchAdmin(scans,attendance,{mode:agentbookMode});
 setInterval(()=>{if(!batchAdmin.state().busy)void attendance.tick().catch(()=>{});},1000).unref();
 

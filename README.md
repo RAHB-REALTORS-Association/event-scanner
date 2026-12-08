@@ -171,6 +171,37 @@ may create a live job for the same accepted ticket. A batch may replace a previo
 input rejection only when the server knows no submission was attempted. Existing
 verified or uncertain live jobs are never resubmitted.
 
+### Search-first processing
+
+Admin batches now open the event page, select Attendees, clear any stale search,
+wait for roster data, then search each exact ticket number. The worker resolves
+Present by its unique header and scrolls the matching row's action into view.
+The exact ticket must appear in the confirmation modal before the single submit.
+A missing search control or no exact result can fall back to the existing approved
+QR route. Ambiguous tickets/headers, session expiry, unexpected modals and blocked
+actions stop safely; they do not trigger an alternative submission attempt.
+
+One browser/context is reused serially within the same batch, event and mode.
+An independent new query-free page still verifies persisted status per ticket.
+If search is unavailable during verification, a fresh query-free reload restores
+the original unfiltered roster read. Existing uncertain/verified canonical locks,
+admin confirmation, event allowlist and session-recovery rules are unchanged.
+The scanner, kiosk, offline queue and existing admin frontend files are unchanged.
+
+The adapter accepts one bounded, correlated request at a time from the durable
+Node queue. Each request has a 150-second deadline; malformed or mismatched output
+is manual review and never automatically resent. Idle adapters close after ten
+seconds. Normal closure lets Python release Chromium; a five-second hard cleanup
+bounds closure. Scope changes, review/expiry and application shutdown close the
+session. This is still one application process and one serial worker.
+
+The five supplied QR images were decoded locally and checked read-only; all
+stopped for review before any new submission. The operator confirmed they are
+under Voided Attendees and paused real testing because someone else is testing.
+Those records remain untouched. Resuming real tests requires the operator's
+instruction and confirmed targets; normal batch processing does not restore or
+unvoid registrations or bypass missing active-attendee identity proof.
+
 ### Timing, tests and limits
 
 The admin reports queue-to-independent-confirmation milliseconds and P50/P95/P99
