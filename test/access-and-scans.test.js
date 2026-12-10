@@ -56,13 +56,19 @@ async function start(t) {
 
 test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV', { timeout: 15000 }, async (t) => {
   const request = await start(t);
+  assert.equal((await request('/kiosk')).status,200);
+  const kioskModule=await request('/kiosk-assets/app.js').then(r=>r.text());
+  for(const [,file] of kioskModule.matchAll(/from ['"]\.\/([^'"]+)['"]/g))assert.equal((await request('/kiosk-assets/'+file)).status,200,`Missing kiosk dependency ${file}`);
   const unlock = (role, pin, headers) => request(`/api/session/${role}`, { method: 'POST', body: { pin }, headers });
   const submit = (scans, cookie) => request('/api/scans', { method: 'POST', body: { scans }, cookie });
   const first = scan(3, 'TEST-A', '0002');
   const secondStation = scan(4, 'TEST-A', '0002', 'b');
   assert.equal((await submit([first])).status, 401);
   assert.equal((await request('/api/admin/scans')).status, 401);
+  assert.equal((await request('/api/admin/attendance')).status,401);
+  assert.equal((await request('/api/admin/attendance/resume',{method:'POST',body:{}})).status,401);
   assert.equal((await request('/api/scans.csv')).status, 401);
+  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:[]}})).status,401);
   assert.equal((await unlock('admin', OPERATOR_PIN)).status, 401);
   assert.equal((await unlock('operator', OPERATOR_PIN, { 'Sec-Fetch-Site': 'same-site' })).status, 403);
 
@@ -77,10 +83,15 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   assert.equal(operatorSession.defaultSuffix, 'Tab');
   assert.equal((await request('/api/scans.csv', { cookie: operatorCookie })).status, 401);
 
+  assert.equal((await request('/api/admin/attendance/resume',{method:'POST',body:{},cookie:operatorCookie})).status,401);
   const admin = await unlock('admin', ADMIN_PIN);
   assert.equal(admin.status, 200);
   const adminCookie = admin.headers.get('set-cookie').split(';')[0];
+  const recovery=await request('/api/admin/attendance',{cookie:adminCookie}).then(r=>r.json());
+  assert.equal(recovery.writesEnabled,false);
+  assert.equal((await request('/api/admin/attendance/resume',{method:'POST',body:{},cookie:adminCookie})).status,409);
   assert.equal((await submit([first], adminCookie)).status, 401);
+  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:[]},cookie:operatorCookie})).status,401);
   const simultaneous = await Promise.all([first, secondStation].map(async (record) => {
     const response = await submit([record], operatorCookie);
     assert.equal(response.status, 200);
@@ -104,6 +115,10 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   ]);
   const central = await request('/api/admin/scans', { cookie: adminCookie }).then((result) => result.json());
   assert.equal(central.entries.length, 7);
+  assert.ok(central.entries.every(row=>row.attendanceStatus==='off'));
+  const attendance=await request('/api/attendance/status',{method:'POST',body:{ids:[first.id]},cookie:adminCookie}).then(r=>r.json());
+  assert.equal(attendance.writesEnabled,false);assert.equal(attendance.results[0].status,'off');
+  assert.equal((await request('/api/attendance/status',{method:'POST',body:{ids:['bad']},cookie:adminCookie})).status,400);
   assert.equal(central.entries.filter((row) => row.outcome === 'duplicate').length, 3);
   assert.equal(central.entries.filter((row) => row.outcome === 'invalid_event').length, 1);
   const filtered = await request('/api/admin/scans?hideDuplicates=1&event=TEST-B&sort=ticketId&direction=asc',

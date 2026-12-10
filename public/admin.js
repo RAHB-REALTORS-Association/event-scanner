@@ -1,3 +1,4 @@
+import { setupAttendance } from './admin-attendance.js';
 import { bindUnlock, requestJson, sendJson } from './session.js';
 import { CLEAR_LOG_CONFIRMATION } from './ticket.js';
 import { setupLogTable } from './log-table.js';
@@ -19,6 +20,7 @@ const clearMessage = document.querySelector('#clear-message');
 const cancelClear = document.querySelector('#cancel-clear');
 const confirmClear = document.querySelector('#confirm-clear');
 const numberFormat = new Intl.NumberFormat();
+const attendancePanel=setupAttendance();
 let session;
 let before;
 let snapshot;
@@ -43,6 +45,7 @@ function entryCount(total) {
 }
 
 function showGate(message = '') {
+  attendancePanel.setActive(false);
   session = undefined;
   before = null;
   snapshot = null;
@@ -100,6 +103,7 @@ async function load(cursor = null, notice = '') {
 }
 
 function showLog(access) {
+  attendancePanel.setActive(true);
   session = access;
   gate.hidden = true;
   log.hidden = false;
@@ -120,7 +124,7 @@ clearButton.addEventListener('click', () => {
   clearTarget = summary;
   clearForm.reset();
   clearMessage.textContent = '';
-  clearDescription.textContent = `This permanently removes ${entryCount(clearTarget.total)} across all events. You can export accepted scans before clearing the log.`;
+  clearDescription.textContent = `This permanently removes ${entryCount(clearTarget.total)} across all events. You can export accepted scans before clearing the log. AgentBook verification history and review locks are retained; attendance is not changed.`;
   updateConfirmation();
   clearDialog.showModal();
 });

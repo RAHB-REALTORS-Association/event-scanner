@@ -1,3 +1,4 @@
+import { attendanceLabel } from './attendance-ui.js';
 import { SCAN_OUTCOMES } from './ticket.js';
 
 const columns = [
@@ -5,11 +6,12 @@ const columns = [
   { key: 'eventId', label: 'Event ID' },
   { key: 'scannedAt', label: 'Scanned', date: true },
   { key: 'outcome', label: 'Result' },
+  { key: 'attendanceStatus', label: 'AgentBook attendance', sortable: false },
   { key: 'receivedAt', label: 'Received', date: true },
   { key: 'stationId', label: 'Station ID', identifier: true },
   { key: 'scanId', label: 'Scan ID', identifier: true },
 ];
-const defaultColumns = ['ticketId', 'eventId', 'scannedAt', 'outcome'];
+const defaultColumns = ['ticketId', 'eventId', 'scannedAt', 'outcome', 'attendanceStatus'];
 const preferenceKey = 'scanner-admin-log-view';
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
@@ -46,8 +48,8 @@ export function setupLogTable(onFilterChange) {
   const visible = new Set(showColumns.length ? showColumns.map(({ key }) => key) : defaultColumns);
 
   sort.add(new Option('Log order', 'sequence'));
-  for (const { key, label } of columns) {
-    sort.add(new Option(label, key));
+  for (const { key, label, sortable } of columns) {
+    if (sortable !== false) sort.add(new Option(label, key));
     columnOptions.append(createOption(label, key));
   }
   if ([...sort.options].some(({ value }) => value === preferences?.sort)) sort.value = preferences.sort;
@@ -64,10 +66,15 @@ export function setupLogTable(onFilterChange) {
     headings.replaceChildren();
     directionButton.textContent = direction === 'asc' ? 'Ascending' : 'Descending';
     directionButton.setAttribute('aria-label', `Sort direction: ${directionButton.textContent}. Change direction`);
-    for (const { key, label } of displayed) {
+    for (const { key, label, sortable } of displayed) {
       const heading = document.createElement('th');
       heading.scope = 'col';
       if (key === sort.value) heading.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : 'descending');
+      if (sortable === false) {
+        heading.textContent = label;
+        headings.append(heading);
+        continue;
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'sort-heading';
@@ -98,6 +105,8 @@ export function setupLogTable(onFilterChange) {
           badge.dataset.outcome = entry.outcome;
           badge.textContent = SCAN_OUTCOMES[entry.outcome];
           cell.append(badge);
+        } else if (key === 'attendanceStatus') {
+          cell.textContent = attendanceLabel(entry.attendanceStatus);
         } else if (date) {
           const timestamp = new Date(entry[key]);
           const time = document.createElement('time');
