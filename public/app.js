@@ -9,6 +9,9 @@ const kiosk = document.body.classList.contains('kiosk');
 const capture = document.querySelector('#capture');
 const suffix = document.querySelector('#suffix');
 const logButton = document.querySelector('#log-button');
+const usbScannerButton = document.querySelector('#usb-scanner-button');
+const cameraButton = document.querySelector('#camera-button');
+const kioskSuffix = document.querySelector('#kiosk-suffix');
 const connection = document.querySelector('#connection');
 const pendingCount = document.querySelector('#pending-count');
 const stage = document.querySelector('#scan-stage');
@@ -25,6 +28,7 @@ const gate = document.querySelector('#operator-gate');
 const gateMessage = document.querySelector('#operator-pin-message');
 const workspace = document.querySelector('#operator-workspace');
 const offlineSessionKey = 'scanner-offline-session';
+const kioskInputKey = 'kiosk-scan-input';
 const readyTitle = title.textContent;
 const readyDetail = detail.textContent;
 const scanFeedback = setupScanFeedback(document.querySelector('#scan-sound'));
@@ -34,9 +38,12 @@ const kioskFeedback = {
   duplicate: ['Ticket already scanned', 'Ask an attendant if you need help.'],
   error: ['Check-in needs help', 'Try your event ticket again or ask an attendant.'],
 };
+const keepKioskAwake = kiosk ? setupWakeLock(document.querySelector('#wake-lock-status')) : undefined;
 const cameraOptions = kiosk ? {
   resumeOnVisible: true,
-  onActiveChange: setupWakeLock(document.querySelector('#wake-lock-status')),
+  onActiveChange: (active) => {
+    if (!wiredKiosk) keepKioskAwake(active);
+  },
 } : undefined;
 const stopCamera = setupCamera((raw) => submit(raw, true), cameraOptions);
 
@@ -68,12 +75,15 @@ let recent = [];
 let latestId;
 let access;
 let stationSuffix;
+let wiredKiosk = false;
+let kioskBuffer = '';
 let glow;
 let feedbackReset;
 
 try {
   const saved = localStorage.getItem('scan-suffix');
   if (SUFFIXES.has(saved)) stationSuffix = saved;
+  if (kiosk) wiredKiosk = localStorage.getItem(kioskInputKey) === 'usb';
 } catch {
   // Capture remains available when preferences cannot be stored.
 }
@@ -87,6 +97,32 @@ suffix?.addEventListener('change', () => {
   }
 });
 
+function showReady() {
+  feedback('ready', readyTitle, wiredKiosk ? 'Hold your ticket QR code in front of the USB scanner.' : readyDetail);
+}
+
+function updateKioskInput() {
+  usbScannerButton.textContent = wiredKiosk ? 'Stop USB scanner' : 'Use USB scanner';
+  cameraButton.hidden = wiredKiosk;
+  kioskSuffix.hidden = !wiredKiosk;
+  if (wiredKiosk) stopCamera();
+  keepKioskAwake(wiredKiosk);
+  showReady();
+}
+
+usbScannerButton?.addEventListener('click', () => {
+  if (!canScan()) return;
+  wiredKiosk = !wiredKiosk;
+  resetCapture();
+  latestId = undefined;
+  try {
+    localStorage.setItem(kioskInputKey, wiredKiosk ? 'usb' : 'camera');
+  } catch {
+    // The current mode still applies for this session.
+  }
+  updateKioskInput();
+});
+
 function feedback(state, headline, message) {
   if (kiosk) {
     clearTimeout(feedbackReset);
@@ -96,7 +132,7 @@ function feedback(state, headline, message) {
       feedbackReset = setTimeout(() => {
         if (latestId !== shownScan) return;
         latestId = undefined;
-        feedback('ready', readyTitle, readyDetail);
+        showReady();
       }, state === 'queued' ? 7000 : 4000);
     }
   }
@@ -131,6 +167,7 @@ function grantAccess(session) {
   if (suffix) suffix.value = stationSuffix ?? session.defaultSuffix;
   gate.hidden = true;
   workspace.hidden = false;
+  if (kiosk) updateKioskInput();
   gateMessage.textContent = '';
   renderConnection('waiting', 'Connecting');
   reconcile();
@@ -140,16 +177,16 @@ function lockAccess(message) {
   access = undefined;
   rememberSession();
   stopCamera();
+  if (wiredKiosk) keepKioskAwake(false);
   scanFeedback.clear();
   latestId = undefined;
-  if (capture) capture.value = '';
-  discarding = false;
+  resetCapture();
   composing = false;
   workspace.hidden = true;
   gate.hidden = false;
   gateMessage.textContent = message;
   renderConnection('waiting', 'Locked');
-  feedback('ready', readyTitle, readyDetail);
+  showReady();
 }
 
 function canScan() {
@@ -345,52 +382,60 @@ function submit(raw, requireEvent = false) {
   void saveLocally();
 }
 
+function writeBuffer(value) {
+  if (!capture) kioskBuffer = value;
+  else if (capture.value !== value) capture.value = value;
+}
+
+function resetCapture() {
+  writeBuffer('');
+  discarding = false;
+}
+
 function consume(text) {
   const { scans, remainder } = splitScans(text, suffix.value);
   if (discarding) {
     if (!scans.length) {
-      capture.value = '';
+      writeBuffer('');
       return;
     }
     scans.shift();
     discarding = false;
   }
-  for (const scan of scans) submit(scan);
+  for (const scan of scans) submit(scan, kiosk);
   if (remainder.length > MAX_SCAN_LENGTH) {
     discarding = true;
-    capture.value = '';
+    writeBuffer('');
     rejectScan('Scan is too long', 'Finish or clear this scan, then try again.');
-  } else if (capture.value !== remainder) {
-    capture.value = remainder;
-  }
+  } else writeBuffer(remainder);
 }
 
 // Hardware readers send ordinary key events. Capture them even if a page control has focus.
 function onHardwareKey(event) {
-  if (!canScan() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+  if ((kiosk && !wiredKiosk) || !canScan() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
       event.isComposing || composing || event.keyCode === 229) return;
   const { key } = event;
+  const buffer = capture?.value ?? kioskBuffer;
   if (key === 'Enter' || (key === 'Tab' && suffix.value === 'Tab' && !event.shiftKey)) {
-    if (!capture.value && !discarding && event.target !== capture) return;
-    if (key === 'Tab' && !capture.value && !discarding) return;
+    if (!buffer && !discarding && event.target !== capture) return;
+    if (key === 'Tab' && !buffer && !discarding) return;
     event.preventDefault();
-    consume(capture.value + '\n');
-  } else if (key === 'Escape' && !drawer.open && (capture.value || discarding)) {
+    consume(buffer + '\n');
+  } else if (key === 'Escape' && !drawer?.open && (buffer || discarding)) {
     event.preventDefault();
-    capture.value = '';
-    discarding = false;
-  } else if (event.target !== capture && key === 'Backspace' && capture.value) {
+    resetCapture();
+  } else if (event.target !== capture && key === 'Backspace' && buffer) {
     event.preventDefault();
-    capture.value = capture.value.slice(0, -1);
+    writeBuffer(buffer.slice(0, -1));
   } else if (event.target !== capture && key.length === 1) {
-    if (key === ' ' && !capture.value && event.target instanceof HTMLElement && event.target.closest('button, select, a')) return;
+    if (key === ' ' && !buffer && event.target instanceof HTMLElement && event.target.closest('button, select, a')) return;
     event.preventDefault();
-    consume(capture.value + key);
+    consume(buffer + key);
   }
 }
 
+window.addEventListener('keydown', onHardwareKey, true);
 if (capture) {
-  window.addEventListener('keydown', onHardwareKey, true);
   // Phone keyboards and assistive input can commit a whole value without per-character key events.
   capture.addEventListener('compositionstart', () => { composing = true; });
   capture.addEventListener('compositionend', () => {

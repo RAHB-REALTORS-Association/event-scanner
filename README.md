@@ -50,9 +50,11 @@ The app extracts the event ID and `mark_present` ticket ID from AgentBook event 
 
 ## Self-serve kiosk
 
-Open `/kiosk` over HTTPS, unlock with the operator PIN, then tap **Enable camera** and allow access. Guests hold an AgentBook QR code in the frame. The kiosk shows a brief check-in result before returning to the ready screen. Camera scans use the same event allowlist, offline queue, duplicate handling, and central log as the staffed scanner.
+Open `/kiosk` over HTTPS and unlock with the operator PIN. Choose **Use USB scanner** for a reader in USB keyboard mode. Set the reader to send **Enter / Return** after each scan, or match its terminator under **Scan ends with**. Leave the kiosk page active. The reader works regardless of which page control has focus. The browser remembers USB mode and restores it after unlock. Choose **Stop USB scanner** to switch back.
 
-The kiosk requests a screen wake lock while the camera is running. If you switch away and return, it attempts to resume the camera and reacquire the wake lock. **Screen kept awake** confirms the browser granted it. Power-saving settings and older browsers can prevent screen wake lock. **Stop camera** releases the lock.
+For camera scanning, tap **Enable camera**, allow access, and hold the QR code in the frame. Both modes expect a full AgentBook ticket QR code and share the staffed scanner’s event allowlist, offline queue, duplicate handling, and central log. The kiosk shows a brief check-in result before returning to the ready screen.
+
+The kiosk requests a screen wake lock while either scan mode is active. If you switch away and return, it attempts to reacquire the wake lock and restart the camera if it was running. **Screen kept awake** confirms the browser granted it. Power-saving settings and older browsers can prevent screen wake lock. Stopping the active mode releases the lock.
 
 ## Reconcile attendance
 

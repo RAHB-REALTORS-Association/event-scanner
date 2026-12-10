@@ -394,6 +394,7 @@ select {
 }
 .kiosk-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: .875rem; }
 .kiosk-status:has(> :not([hidden])) { margin-top: 12px; }
+.kiosk-suffix { display: flex; flex-wrap: wrap; align-items: center; }
 
 .scan-input { padding-top: 16px; }
 .scan-input label {
