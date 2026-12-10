@@ -18,7 +18,7 @@ WORKDIR /app
 COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json ./
-COPY server.js access.js http.js scans.js ./
+COPY server.js access.js http.js kiosk-content.js scans.js ./
 COPY public/ ./public/
 
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/app/data

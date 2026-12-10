@@ -31,42 +31,51 @@
       <p id="operator-pin-message" class="pin-message" role="status"></p>
     </section>
 
-    <section id="operator-workspace" class="card scan-card kiosk-card" aria-label="Self-serve check-in" hidden>
-      <div id="storage-error" class="storage-error" role="alert" hidden></div>
-      <div class="scan-stage" id="scan-stage" data-result="ready">
-        <div class="camera-preview" id="camera-preview" hidden>
-          <video id="camera-video" playsinline muted aria-label="Live camera preview"></video>
-          <span class="camera-guide" aria-hidden="true"></span>
+    <section id="operator-workspace" class="kiosk-workspace" aria-label="Self-serve check-in" hidden>
+      <aside class="card kiosk-content" id="kiosk-content" aria-label="Event information">
+        <img alt="Event agenda or venue map" hidden>
+        <div class="kiosk-content-placeholder">
+          <h2>Event information</h2>
+          <p>Ask an attendant for the agenda or venue map.</p>
         </div>
-        <div class="scan-feedback" aria-live="polite" aria-atomic="true">
-          <div class="scan-mark" aria-hidden="true"><span class="icon-scan"></span></div>
-          <h1 id="scan-title">Scan your ticket</h1>
-          <p id="scan-detail">Choose the USB scanner or enable the camera to start check-in.</p>
+      </aside>
+      <div class="card scan-card kiosk-card">
+        <div id="storage-error" class="storage-error" role="alert" hidden></div>
+        <div class="scan-stage" id="scan-stage" data-result="ready">
+          <div class="camera-preview" id="camera-preview" hidden>
+            <video id="camera-video" playsinline muted aria-label="Live camera preview"></video>
+            <span class="camera-guide" aria-hidden="true"></span>
+          </div>
+          <div class="scan-feedback" aria-live="polite" aria-atomic="true">
+            <div class="scan-mark" aria-hidden="true"><span class="icon-scan"></span></div>
+            <h1 id="scan-title">Scan your ticket</h1>
+            <p id="scan-detail">Choose the USB scanner or enable the camera to start check-in.</p>
+          </div>
+          <p id="camera-message" role="status" hidden></p>
+          <div class="scan-controls">
+            <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Enable camera</button>
+            <button class="secondary-button" id="usb-scanner-button" type="button">Use USB scanner</button>
+            <button class="secondary-button" id="scan-sound" type="button" aria-label="Scan sound" aria-pressed="true" hidden>Sound <span aria-hidden="true">on</span></button>
+          </div>
         </div>
-        <p id="camera-message" role="status" hidden></p>
-        <div class="scan-controls">
-          <button class="camera-button" id="camera-button" type="button" aria-controls="camera-preview">Enable camera</button>
-          <button class="secondary-button" id="usb-scanner-button" type="button">Use USB scanner</button>
-          <button class="secondary-button" id="scan-sound" type="button" aria-label="Scan sound" aria-pressed="true" hidden>Sound <span aria-hidden="true">on</span></button>
+        <div class="kiosk-status">
+          <label class="suffix kiosk-suffix" id="kiosk-suffix" for="suffix" hidden>
+            <span>Scan ends with</span>
+            <span class="select-wrap">
+              <select id="suffix">
+                <option value="Enter">Enter / Return</option>
+                <option value="Tab">Tab</option>
+                <option value=",">Comma (,)</option>
+                <option value=";">Semicolon (;)</option>
+                <option value="|">Pipe (|)</option>
+              </select>
+            </span>
+          </label>
+          <div id="wake-lock-status" role="status" hidden></div>
+          <div id="pending-count" class="pending-count" data-pending="false" role="status" hidden>0 queued</div>
         </div>
+        <p id="offline-note" class="offline-note" hidden>Scans are saved on this device and will sync when the connection returns.</p>
       </div>
-      <div class="kiosk-status">
-        <label class="suffix kiosk-suffix" id="kiosk-suffix" for="suffix" hidden>
-          <span>Scan ends with</span>
-          <span class="select-wrap">
-            <select id="suffix">
-              <option value="Enter">Enter / Return</option>
-              <option value="Tab">Tab</option>
-              <option value=",">Comma (,)</option>
-              <option value=";">Semicolon (;)</option>
-              <option value="|">Pipe (|)</option>
-            </select>
-          </span>
-        </label>
-        <div id="wake-lock-status" role="status" hidden></div>
-        <div id="pending-count" class="pending-count" data-pending="false" role="status" hidden>0 queued</div>
-      </div>
-      <p id="offline-note" class="offline-note" hidden>Scans are saved on this device and will sync when the connection returns.</p>
     </section>
     <noscript><p class="storage-error">Enable JavaScript to unlock the kiosk.</p></noscript>
   </main>

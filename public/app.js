@@ -1,6 +1,7 @@
 import { BATCH_SIZE, MAX_SCAN_LENGTH, SCAN_OUTCOMES, SUFFIXES, parseTicket, splitScans } from './ticket.js';
 import { acknowledgeScans, pendingScans, randomId, saveScans, scanHistory } from './storage.js';
 import { setupCamera } from './camera.js';
+import { setupKioskContent } from './kiosk-content.js';
 import { setupScanFeedback } from './scan-feedback.js';
 import { bindUnlock, requestJson, sendJson } from './session.js';
 import { setupWakeLock } from './wake-lock.js';
@@ -27,6 +28,7 @@ const openMenu = document.querySelector('#open-menu');
 const gate = document.querySelector('#operator-gate');
 const gateMessage = document.querySelector('#operator-pin-message');
 const workspace = document.querySelector('#operator-workspace');
+const showKioskContent = kiosk ? setupKioskContent(document.querySelector('#kiosk-content')) : undefined;
 const offlineSessionKey = 'scanner-offline-session';
 const kioskInputKey = 'kiosk-scan-input';
 const readyTitle = title.textContent;
@@ -102,11 +104,13 @@ function showReady() {
 }
 
 function updateKioskInput() {
+  workspace.dataset.input = wiredKiosk ? 'usb' : 'camera';
   usbScannerButton.textContent = wiredKiosk ? 'Stop USB scanner' : 'Use USB scanner';
   cameraButton.hidden = wiredKiosk;
   kioskSuffix.hidden = !wiredKiosk;
   if (wiredKiosk) stopCamera();
   keepKioskAwake(wiredKiosk);
+  showKioskContent(wiredKiosk);
   showReady();
 }
 
@@ -178,6 +182,7 @@ function lockAccess(message) {
   rememberSession();
   stopCamera();
   if (wiredKiosk) keepKioskAwake(false);
+  showKioskContent?.(false);
   scanFeedback.clear();
   latestId = undefined;
   resetCapture();

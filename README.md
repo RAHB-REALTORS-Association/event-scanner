@@ -33,6 +33,7 @@ Run one server and open the same HTTPS URL on each station. Unlock it with the o
 | `HOST` | Bind address. | `127.0.0.1` locally, `0.0.0.0` in Docker |
 | `PORT` | Server port. | `3000` |
 | `DATA_DIR` | SQLite directory. | `./data` locally, `/app/data` in Docker |
+| `KIOSK_CONTENT` | Optional public agenda or map image. Use a direct HTTPS URL or an image file under `DATA_DIR`. | Unset |
 
 Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session cookies are HTTPS-only. PIN attempts are throttled separately for operator and admin access.
 
@@ -55,6 +56,14 @@ Open `/kiosk` over HTTPS and unlock with the operator PIN. Choose **Use USB scan
 For camera scanning, tap **Enable camera**, allow access, and hold the QR code in the frame. Both modes expect a full AgentBook ticket QR code and share the staffed scanner’s event allowlist, offline queue, duplicate handling, and central log. The kiosk shows a brief check-in result before returning to the ready screen.
 
 The kiosk requests a screen wake lock while either scan mode is active. If you switch away and return, it attempts to reacquire the wake lock and restart the camera if it was running. **Screen kept awake** confirms the browser granted it. Power-saving settings and older browsers can prevent screen wake lock. Stopping the active mode releases the lock.
+
+### Widescreen kiosk agenda or map
+
+On a landscape display at least 1,000 CSS pixels wide, USB scanner mode puts the event image on the left and a large scan prompt on the right. Position the reader below the right side of the screen. The camera and smaller screens use the single-panel layout.
+
+Set `KIOSK_CONTENT` as a Coolify **Runtime Variable** and redeploy. It accepts a public, direct HTTPS image URL such as `https://events.example.com/agenda.png` or a path such as `/app/data/kiosk/agenda.png` on the existing volume. The kiosk supports PNG, JPEG and WebP up to 8 MiB. Use a URL that serves the image directly, and keep the source readable by the app. The image is public so use a guest-facing copy.
+
+Open USB mode once while connected so the browser can cache the image. The kiosk checks for changes every minute and on reconnect. If the connection or image source fails, it keeps the last image that displayed successfully. Replace the mounted image at the same path to update it without restarting. Clearing `KIOSK_CONTENT` clears the prior image from each kiosk on its next successful refresh.
 
 ## Reconcile attendance
 

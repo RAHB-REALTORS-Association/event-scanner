@@ -381,6 +381,7 @@ select {
 .kiosk-topbar { justify-content: space-between; }
 .kiosk-brand { display: flex; align-items: center; gap: 12px; color: var(--navy); font-weight: 720; }
 .kiosk-main { width: min(880px, calc(100% - 32px)); }
+.kiosk-content { display: none; }
 .kiosk-card .scan-stage { gap: 12px; min-height: 260px; }
 .kiosk-card .scan-stage h1 { font-size: clamp(1.75rem, 4.8vw, 2.75rem); }
 .kiosk-card .camera-preview { height: clamp(180px, 43svh, 420px); }
@@ -395,6 +396,41 @@ select {
 .kiosk-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: .875rem; }
 .kiosk-status:has(> :not([hidden])) { margin-top: 12px; }
 .kiosk-suffix { display: flex; flex-wrap: wrap; align-items: center; }
+
+@media (min-width: 1000px) and (min-aspect-ratio: 4/3) {
+  .kiosk:has(.kiosk-workspace[data-input="usb"]:not([hidden])) .kiosk-topbar,
+  .kiosk-main:has(.kiosk-workspace[data-input="usb"]:not([hidden])) {
+    width: min(1800px, calc(100% - 64px));
+  }
+  .kiosk-workspace[data-input="usb"] {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+    gap: clamp(16px, 1.6vw, 28px);
+    min-height: max(420px, calc(100svh - 144px));
+  }
+  .kiosk-workspace[data-input="usb"] .kiosk-content {
+    display: grid;
+    place-items: center;
+    padding: clamp(12px, 1.6vw, 24px);
+  }
+  .kiosk-content img {
+    display: block;
+    width: 100%;
+    height: max(360px, calc(100svh - 192px));
+    object-fit: contain;
+  }
+  .kiosk-content-placeholder { max-width: 28ch; text-align: center; }
+  .kiosk-content-placeholder h2 { color: var(--navy); font-size: clamp(1.5rem, 2.3vw, 2.5rem); }
+  .kiosk-content-placeholder p { margin-top: .6em; color: var(--muted); line-height: 1.45; }
+  .kiosk-workspace[data-input="usb"] .kiosk-card { display: flex; flex-direction: column; }
+  .kiosk-workspace[data-input="usb"] .scan-stage { flex: 1; gap: 24px; }
+  .kiosk-workspace[data-input="usb"] #scan-title {
+    max-width: 11ch;
+    font-size: clamp(2.75rem, 5vw, 5.5rem);
+    line-height: 1;
+  }
+  .kiosk-workspace[data-input="usb"] #scan-detail { max-width: 32ch; font-size: clamp(1rem, 1.45vw, 1.5rem); }
+}
 
 .scan-input { padding-top: 16px; }
 .scan-input label {

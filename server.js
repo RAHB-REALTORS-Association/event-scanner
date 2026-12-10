@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { createAccess } from './access.js';
 import { RequestError, readJson } from './http.js';
+import { createKioskContent } from './kiosk-content.js';
 import { openScans } from './scans.js';
 import { CLEAR_LOG_CONFIRMATION } from './public/ticket.js';
 
@@ -16,6 +17,7 @@ mkdirSync(dataDir, { recursive: true });
 
 const access = createAccess();
 const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents);
+const sendKioskContent = createKioskContent(dataDir, process.env.KIOSK_CONTENT);
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -27,6 +29,7 @@ const assets = new Map([
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/camera.js', ['camera.js', 'text/javascript; charset=utf-8']],
+  ['/kiosk-content.js', ['kiosk-content.js', 'text/javascript; charset=utf-8']],
   ['/scan-feedback.js', ['scan-feedback.js', 'text/javascript; charset=utf-8']],
   ['/wake-lock.js', ['wake-lock.js', 'text/javascript; charset=utf-8']],
   ['/qr-worker.js', ['qr-worker.js', 'text/javascript; charset=utf-8']],
@@ -37,7 +40,7 @@ const assets = new Map([
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
 
 // Keep kiosk startup compatible with devices still controlled by the previous service worker.
-for (const path of ['/styles.css', '/app.js', '/camera.js', '/scan-feedback.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js']) {
+for (const path of ['/styles.css', '/app.js', '/camera.js', '/kiosk-content.js', '/scan-feedback.js', '/session.js', '/storage.js', '/ticket.js', '/wake-lock.js']) {
   assets.set(`/kiosk-assets${path}`, assets.get(path));
 }
 
@@ -53,14 +56,18 @@ function json(response, status, value) {
 }
 
 const server = createServer(async (request, response) => {
+  const [path, query] = (request.url ?? '/').split('?');
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Permissions-Policy', 'camera=(self), microphone=(), screen-wake-lock=(self)');
-  response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'");
+  const policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'";
+  response.setHeader('Content-Security-Policy', path === '/kiosk' ? `${policy}; img-src 'self' blob:` : policy);
 
   try {
-    const [path, query] = (request.url ?? '/').split('?');
+    if (path === '/kiosk-content' && ['GET', 'HEAD'].includes(request.method)) {
+      return await sendKioskContent(request, response);
+    }
     const role = /^\/api\/session\/(operator|admin)$/.exec(path)?.[1];
     if (role && request.method === 'GET') {
       return json(response, 200, access.requireSession(request, role));
