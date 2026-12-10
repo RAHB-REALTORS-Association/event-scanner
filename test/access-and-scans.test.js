@@ -75,6 +75,42 @@ test('kiosk content rejects non-image data from the persistent volume', async (t
   assert.equal(await result.text(), '');
 });
 
+test('admin stats filter accepted check-ins across the full log and reconcile stations with time buckets', async (t) => {
+  const request = await start(t);
+  const unlock = async (role, pin) => (await request(`/api/session/${role}`, { method: 'POST', body: { pin } }))
+    .headers.get('set-cookie').split(';')[0];
+  const operator = await unlock('operator', OPERATOR_PIN);
+  const admin = await unlock('admin', ADMIN_PIN);
+  assert.equal((await request('/api/admin/stats')).status, 401);
+  assert.equal((await request('/api/admin/stats', { cookie: operator })).status, 401);
+  assert.equal((await request('/api/admin/stats?event=invalid%20id', { cookie: admin })).status, 400);
+
+  const firstBatch = Array.from({ length: 50 }, (_, i) => scan(i + 10, 'TEST-A', `A-${i}`, 'b'));
+  const later = { ...scan(60, 'TEST-A', 'LATER', 'c'), scannedAt: '2026-11-20T16:10:00.000Z' };
+  const secondEvent = { ...scan(61, 'TEST-B', 'B-1', 'c'), scannedAt: '2026-12-09T16:00:00.000Z' };
+  const dupe = scan(62, 'TEST-A', 'A-0', 'c');
+  const invalid = scan(63, 'WRONG', 'BAD', 'd');
+  for (const batch of [firstBatch, [later, secondEvent, dupe, invalid]]) {
+    assert.equal((await request('/api/scans', { method: 'POST', body: { scans: batch }, cookie: operator })).status, 200);
+  }
+
+  const selected = await (await request('/api/admin/stats?event=TEST-A', { cookie: admin })).json();
+  assert.deepEqual(selected, {
+    eventIds: ['TEST-A', 'TEST-B'], total: 52, intervalSeconds: 300,
+    buckets: [51, 0, 1].map((count, i) => ({ count, start: Date.parse(scannedAt) / 1000 + i * 300 })),
+    stations: [['b', 50], ['a', 1], ['c', 1]].map(([id, count]) => ({ stationId: id.repeat(32), count })),
+  });
+  const all = await (await request('/api/admin/stats', { cookie: admin })).json();
+  assert.equal(all.total, 53);
+  assert.ok(all.buckets.length <= 60);
+  assert.equal(all.buckets.reduce((sum, { count }) => sum + count, 0), 53);
+  assert.equal(all.stations.reduce((sum, { count }) => sum + count, 0), 53);
+  const empty = await (await request('/api/admin/stats?event=NOT-FOUND', { cookie: admin })).json();
+  assert.equal(empty.total, 0);
+  assert.deepEqual(empty.buckets, []);
+  assert.deepEqual(empty.stations, []);
+});
+
 test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV', { timeout: 15000 }, async (t) => {
   const request = await start(t);
   const unlock = (role, pin, headers) => request(`/api/session/${role}`, { method: 'POST', body: { pin }, headers });

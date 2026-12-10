@@ -1,10 +1,15 @@
 import { bindUnlock, requestJson, sendJson } from './session.js';
 import { CLEAR_LOG_CONFIRMATION } from './ticket.js';
 import { setupLogTable } from './log-table.js';
+import { setupAdminStats } from './admin-stats.js';
 
 const gate = document.querySelector('#admin-gate');
 const gateMessage = document.querySelector('#admin-pin-message');
 const log = document.querySelector('#admin-log');
+const statsPanel = document.querySelector('#admin-stats');
+const tabs = document.querySelector('#admin-tabs');
+const logTab = document.querySelector('#log-tab');
+const statsTab = document.querySelector('#stats-tab');
 const logMessage = document.querySelector('#admin-log-message');
 const older = document.querySelector('#older-scans');
 const lock = document.querySelector('#admin-lock');
@@ -18,6 +23,7 @@ const clearDescription = document.querySelector('#clear-description');
 const clearMessage = document.querySelector('#clear-message');
 const cancelClear = document.querySelector('#cancel-clear');
 const confirmClear = document.querySelector('#confirm-clear');
+const statsMessage = document.querySelector('#stats-message');
 const numberFormat = new Intl.NumberFormat();
 let session;
 let before;
@@ -35,6 +41,7 @@ const table = setupLogTable(() => {
   table.clear();
   void load();
 });
+const stats = setupAdminStats(showGate);
 
 document.querySelector('#clear-confirmation').textContent = CLEAR_LOG_CONFIRMATION;
 
@@ -52,7 +59,10 @@ function showGate(message = '') {
   clearButton.disabled = true;
   clearDialog.close();
   table.clear(true);
+  stats.reset();
+  tabs.hidden = true;
   log.hidden = true;
+  statsPanel.hidden = true;
   lock.hidden = true;
   gate.hidden = false;
   gateMessage.textContent = message;
@@ -99,15 +109,41 @@ async function load(cursor = null, notice = '') {
   }
 }
 
-function showLog(access) {
+function showTab(tab) {
+  if (!session) return;
+  const viewingStats = tab === statsTab;
+  logTab.setAttribute('aria-selected', String(!viewingStats));
+  statsTab.setAttribute('aria-selected', String(viewingStats));
+  logTab.tabIndex = viewingStats ? -1 : 0;
+  statsTab.tabIndex = viewingStats ? 0 : -1;
+  log.hidden = viewingStats;
+  statsPanel.hidden = !viewingStats;
+  if (viewingStats) void stats.load();
+}
+
+logTab.addEventListener('click', () => showTab(logTab));
+statsTab.addEventListener('click', () => showTab(statsTab));
+tabs.addEventListener('keydown', (event) => {
+  let target;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') target = event.target === logTab ? statsTab : logTab;
+  else if (event.key === 'Home') target = logTab;
+  else if (event.key === 'End') target = statsTab;
+  if (!target) return;
+  event.preventDefault();
+  showTab(target);
+  target.focus();
+});
+
+function showAdmin(access) {
   session = access;
   gate.hidden = true;
-  log.hidden = false;
+  tabs.hidden = false;
   lock.hidden = false;
+  showTab(logTab);
   void load();
 }
 
-bindUnlock(document.querySelector('#admin-pin-form'), gateMessage, 'admin', showLog);
+bindUnlock(document.querySelector('#admin-pin-form'), gateMessage, 'admin', showAdmin);
 refresh.addEventListener('click', () => void load());
 older.addEventListener('click', () => void load(before));
 
@@ -169,7 +205,8 @@ lock.addEventListener('click', async () => {
     await requestJson('/api/session/admin', sendJson('DELETE', {}));
     showGate();
   } catch {
-    logMessage.textContent = 'Could not lock the admin session. Check your connection and try again.';
+    const message = log.hidden ? statsMessage : logMessage;
+    message.textContent = 'Could not lock the admin session. Check your connection and try again.';
   } finally {
     lock.disabled = false;
   }
@@ -179,6 +216,6 @@ function checkExpiry() {
 }
 setInterval(checkExpiry, 1000);
 window.addEventListener('pageshow', checkExpiry);
-requestJson('/api/session/admin').then(showLog).catch((error) => {
+requestJson('/api/session/admin').then(showAdmin).catch((error) => {
   if (error.status === 503) gateMessage.textContent = error.message;
 });

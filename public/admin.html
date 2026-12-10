@@ -18,7 +18,7 @@
   <main class="wrap">
     <section id="admin-gate" class="card pin-card" aria-labelledby="admin-gate-title">
       <h1 id="admin-gate-title">Unlock central log</h1>
-      <p>Enter the admin PIN to view and export scans.</p>
+      <p>Enter the admin PIN to view the scan log and stats.</p>
       <form id="admin-pin-form" method="post">
         <label for="admin-pin">Admin PIN</label>
         <div class="input-row">
@@ -28,7 +28,11 @@
       </form>
       <p id="admin-pin-message" class="pin-message" role="status"></p>
     </section>
-    <section id="admin-log" hidden aria-labelledby="admin-log-title">
+    <div id="admin-tabs" class="admin-tabs" role="tablist" aria-label="Admin views" hidden>
+      <button id="log-tab" type="button" role="tab" aria-controls="admin-log" aria-selected="true">Scan log</button>
+      <button id="stats-tab" type="button" role="tab" aria-controls="admin-stats" aria-selected="false" tabindex="-1">Stats</button>
+    </div>
+    <section id="admin-log" role="tabpanel" aria-labelledby="log-tab" hidden>
       <div class="page-head admin-page-head">
         <div><h1 id="admin-log-title">Central scan log</h1><p>Scan results from all stations.</p></div>
         <div class="admin-actions">
@@ -66,6 +70,40 @@
         </table>
       </div>
       <button id="older-scans" class="secondary-button" type="button" hidden>Show more scans</button>
+    </section>
+    <section id="admin-stats" role="tabpanel" aria-labelledby="stats-tab" hidden>
+      <div class="page-head admin-page-head">
+        <div><h1>Check-in stats</h1><p>Accepted scans from the central log.</p></div>
+        <div class="admin-actions stats-actions">
+          <label class="sort-control" for="stats-event">Event <span class="select-wrap">
+            <select id="stats-event"><option value="*">All events</option></select>
+          </span></label>
+          <button id="refresh-stats" class="secondary-button" type="button">Refresh</button>
+        </div>
+      </div>
+      <p id="stats-message" class="stats-message" role="status"></p>
+      <div id="stats-content" hidden>
+        <dl class="stats-metrics">
+          <div class="card"><dt>Accepted check-ins</dt><dd id="stats-total"></dd></div>
+          <div class="card"><dt>Stations with check-ins</dt><dd id="stats-station-count"></dd></div>
+          <div class="card" id="stats-peak-metric"><dt>Busiest interval</dt><dd id="stats-peak"></dd><dd id="stats-peak-time" class="stats-note"></dd></div>
+        </dl>
+        <div class="stats-grid">
+          <section class="card stats-card" aria-labelledby="stats-timeline-title">
+            <h2 id="stats-timeline-title">Check-ins over time</h2>
+            <p class="stats-note" id="stats-interval-label"></p>
+            <div id="stats-timeline"></div>
+          </section>
+          <section class="card stats-card" aria-labelledby="stats-stations-title">
+            <h2 id="stats-stations-title">Check-ins by station</h2>
+            <p class="stats-note">A station ID identifies a scanner browser.</p>
+            <table class="admin-table stats-stations">
+              <thead><tr><th scope="col">Station ID</th><th scope="col">Check-ins</th><th scope="col">Share</th></tr></thead>
+              <tbody id="stats-stations"></tbody>
+            </table>
+          </section>
+        </div>
+      </div>
     </section>
     <dialog id="clear-dialog" class="card confirm-dialog" aria-labelledby="clear-title" aria-describedby="clear-description">
       <h2 id="clear-title">Clear the central scan log?</h2>

@@ -3,6 +3,8 @@ import { RequestError } from './http.js';
 import { BATCH_SIZE, isIdentifier } from './public/ticket.js';
 
 const PAGE_SIZE = 50;
+const STATS_BUCKET_LIMIT = 60;
+const STATS_INTERVALS = [300, 900, 1800, 3600, 10_800, 21_600, 43_200, 86_400, 604_800, 2_592_000];
 const SORT_COLUMNS = new Map([
   ['sequence', 'rowid'],
   ['ticketId', 'ticket_id'],
@@ -82,6 +84,7 @@ export function openScans(path, allowedEvents) {
   const deleteLog = db.prepare('DELETE FROM scans');
   const locateScan = db.prepare('SELECT rowid AS sequence FROM scans WHERE id = ?');
   const listEvents = db.prepare('SELECT DISTINCT event_id AS id FROM scans ORDER BY event_id IS NULL, event_id');
+  const listAcceptedEvents = db.prepare("SELECT DISTINCT event_id AS id FROM scans WHERE outcome = 'accepted'");
 
   function saveBatch(scans) {
     if (!Array.isArray(scans) || scans.length === 0 || scans.length > BATCH_SIZE || !scans.every(validScan)) {
@@ -190,6 +193,49 @@ export function openScans(path, allowedEvents) {
     }
   }
 
+  function stats(params = new URLSearchParams()) {
+    const event = params.get('event');
+    if (event !== null && event !== '' && !isIdentifier(event)) throw new RequestError(400, 'Invalid event ID filter.');
+    const where = `WHERE outcome = 'accepted'${event === null ? '' : ' AND event_id IS ?'}`;
+    const args = event === null ? [] : [event || null];
+
+    db.exec('BEGIN');
+    try {
+      const events = new Set([...allowedEvents, ...listAcceptedEvents.all().map(({ id }) => id)]);
+      const eventIds = [...events].filter((id) => id !== null).sort();
+      if (events.has(null)) eventIds.push(null);
+      const stations = db.prepare(`
+        SELECT station_id AS stationId, COUNT(*) AS count FROM scans ${where}
+        GROUP BY station_id ORDER BY count DESC, station_id
+      `).all(...args);
+      const total = stations.reduce((sum, station) => sum + station.count, 0);
+      const { first, last } = db.prepare(`
+        SELECT MIN(unixepoch(scanned_at)) AS first, MAX(unixepoch(scanned_at)) AS last FROM scans ${where}
+      `).get(...args);
+      let intervalSeconds = STATS_INTERVALS[0];
+      const buckets = [];
+      if (first !== null) {
+        intervalSeconds = STATS_INTERVALS.find((size) =>
+          Math.floor(last / size) - Math.floor(first / size) < STATS_BUCKET_LIMIT
+        ) ?? Math.ceil((last - first) / ((STATS_BUCKET_LIMIT - 1) * 86_400)) * 86_400;
+        const counted = db.prepare(`
+          WITH checkins AS (SELECT unixepoch(scanned_at) AS timestamp FROM scans ${where})
+          SELECT timestamp - ((timestamp % ? + ?) % ?) AS start, COUNT(*) AS count
+          FROM checkins WHERE timestamp IS NOT NULL GROUP BY start
+        `).all(...args, intervalSeconds, intervalSeconds, intervalSeconds);
+        const counts = new Map(counted.map(({ start, count }) => [start, count]));
+        for (let start = Math.floor(first / intervalSeconds) * intervalSeconds; start <= last; start += intervalSeconds) {
+          buckets.push({ start, count: counts.get(start) ?? 0 });
+        }
+      }
+      db.exec('COMMIT');
+      return { eventIds, total, intervalSeconds, buckets, stations };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   function* csv() {
     const reader = new DatabaseSync(path, { readOnly: true });
     try {
@@ -206,5 +252,5 @@ export function openScans(path, allowedEvents) {
     }
   }
 
-  return { saveBatch, page, clear, csv };
+  return { saveBatch, page, stats, clear, csv };
 }
