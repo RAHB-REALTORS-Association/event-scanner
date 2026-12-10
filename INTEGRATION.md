@@ -1,3 +1,58 @@
+# Current review delivery — integrate-agentbook-checkin
+
+The user authorized commit/push of this branch and a draft PR into main for another
+developer's review. No main merge/push, deployment or production-write activation.
+Defaults remain off/no/automatic-off; completed dummy histories must not replay.
+
+Start with [developer handoff](docs/DEVELOPER_HANDOFF.md),
+[blueprint alignment](docs/BLUEPRINT.md), [operations](docs/OPERATIONS.md) and
+[unreleased changes](CHANGELOG.md). Dated sections below are historical evidence,
+not current test/replay permissions. Latest verification:85 Node/117 Python;
+three real automatic dummy successes and independent final PRESENT checks.
+
+---
+
+# Latest verified automatic local cycle — recorded 2026-12-10
+
+Three approved reset dummy tickets passed a real five-minute automatic batch,
+one submission each with independent persisted verification and separate final
+PRESENT checks. Temporary write process stopped; original history remains intact.
+Persistent production mode off/no and automatic off. No merge/push/deployment.
+Earlier failed timer/search sections below are historical; this is the current
+controlled end-to-end evidence, not authorization for production activation.
+
+[Results, timings and changed-file manifest](docs/verification/2026-12-10-automatic-live-cycle.md).
+
+---
+
+# Latest search-readiness fix — 2026-12-09
+
+Fixed observed early event hydration and pre-click row detachment; modal identity
+is rechecked after independent reads in inspect/live. All3 approved older tickets
+passed real inspect-only correlated batch processing with unchanged attempt locks.
+No attendance submitted. Defaults remain off/no/automatic off; no frontend changes
+or merge/push/deployment. Earlier automatic-timer search review is historical;
+real automatic LIVE attendance success is still not established.
+
+[Current fix evidence and changed files](docs/verification/2026-12-09-search-review-fix.md).
+
+---
+
+# Latest automatic-batch integration — 2026-12-09
+
+Schema6 adds default-off, opt-in five-minute scheduling with bounded event chunks,
+durable paused receipts and a serial queue. Manual confirmation remains; trusted
+scheduled processing requires separate server authorization. No frontend change.
+Local85 Node/99 Python suites and container smoke passed. The real300-second
+inspect-only test created one batch, then vendor search stopped for review before
+submission. Production off/no, no merge/push/deployment. This remains a pilot.
+
+[Current evidence, limits and file manifest](docs/verification/2026-12-09-automatic-batches.md).
+Older integration sections below are historical; their schema5/manual-only
+statements are superseded by the current opt-in schema6 behavior.
+
+---
+
 # Search-first update
 
 ## Search-first implementation — 2026-12-08

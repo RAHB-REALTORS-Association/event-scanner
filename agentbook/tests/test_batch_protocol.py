@@ -34,3 +34,13 @@ async def test_batch_browser_reuses_one_context_and_cannot_repeat_ticket(monkeyp
     assert check.await_count==2
     assert all(c.kwargs['search_first'] and c.kwargs['lease'] is lease for c in check.await_args_list)
     browser.new_context.assert_awaited_once();context.new_page.assert_awaited_once();browser.close.assert_awaited_once()
+
+
+def test_batch_preserves_only_allowlisted_failure_diagnostics():
+    item={'id':'a'*32}
+    result=batch.response(item,'review','BEFORE SUBMIT — private vendor error. Timing '+json.dumps({'failure_stage':'ticket_search','failure_kind':'timeout','search_ms':12}))
+    assert result['diagnostic']=={'stage':'ticket_search','kind':'timeout'}
+    assert result['submissionAttempted'] is False
+    assert 'private vendor error' not in json.dumps(result)
+    unsafe=batch.response(item,'review','BEFORE SUBMIT — Timing '+json.dumps({'failure_stage':'private-token','failure_kind':'timeout'}))
+    assert 'diagnostic' not in unsafe

@@ -94,3 +94,56 @@ async def test_waits_for_unfiltered_roster_before_searching_retained_query(page)
     }''')
     result=await w._search_ticket_status(page,'001',timeout_ms=300)
     assert result['status']=='not_present'
+
+
+@pytest.mark.asyncio
+async def test_search_recovers_once_when_hydration_removes_control_during_clear(page):
+    await roster(page)
+    await page.evaluate('''() => {
+        const input=document.querySelector('input'),table=document.querySelector('[role=table]');
+        input.disabled=true;
+        document.querySelector('button').onclick=()=>{
+            window.tabClicks++;
+            if(window.tabClicks===1)setTimeout(()=>{input.remove();table.hidden=true;},50);
+            else {input.disabled=false;table.before(input);table.hidden=false;}
+        };
+    }''')
+    reading=await w._search_ticket_status(page,'001',timeout_ms=100)
+    assert reading['status']=='not_present'
+    assert await page.evaluate('window.tabClicks')==2
+    assert await page.evaluate('window.opens')==0
+
+
+@pytest.mark.asyncio
+async def test_visible_blocked_search_control_is_not_retried(page):
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+    await roster(page)
+    await page.locator('input').evaluate('input=>input.disabled=true')
+    with pytest.raises(PlaywrightTimeoutError):
+        await w._search_ticket_status(page,'001',timeout_ms=100)
+    assert await page.evaluate('window.tabClicks')==1
+    assert await page.evaluate('window.opens')==0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('interruption',['modal','expired'])
+async def test_control_disappearance_does_not_recover_over_modal_or_expiry(page,monkeypatch,interruption):
+    await roster(page)
+    async def session(p):
+        if interruption=='expired' and await p.evaluate('Boolean(window.hydrated)'):
+            raise w.SessionExpired('AgentBook session expired — login required')
+    monkeypatch.setattr(w,'_ensure_agentbook_session',session)
+    await page.evaluate('''interruption=>{
+        const input=document.querySelector('input');input.disabled=true;
+        document.querySelector('button').onclick=()=>{
+            window.tabClicks++;
+            setTimeout(()=>{
+                input.remove();window.hydrated=true;
+                if(interruption==='modal')document.querySelector('#modal-portal').hidden=false;
+            },50);
+        };
+    }''',interruption)
+    with pytest.raises(w.SessionExpired if interruption=='expired' else w.CheckinError):
+        await w._search_ticket_status(page,'001',timeout_ms=100)
+    assert await page.evaluate('window.tabClicks')==1
+    assert await page.evaluate('window.opens')==0

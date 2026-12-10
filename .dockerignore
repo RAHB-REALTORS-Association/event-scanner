@@ -23,3 +23,5 @@
 
 !batch-runner.js
 !agentbook/batch.py
+
+!automatic-batches.js

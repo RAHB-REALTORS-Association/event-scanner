@@ -1,5 +1,6 @@
 import {RequestError} from './http.js';
 import {runSessionProbe,runPasswordLogin} from './attendance.js';
+import {automaticBatchMode} from './automatic-batches.js';
 
 export function createBatchAdmin(scans, attendance, {mode='off',env=process.env,probe=()=>runSessionProbe(env),login=()=>runPasswordLogin(env)}={}) {
   let busy=false;
@@ -43,5 +44,20 @@ export function createBatchAdmin(scans, attendance, {mode='off',env=process.env,
       } catch(error) {scans.rejectAttendanceBatch(id);throw error;}
     });
   }
-  return {connect,start,state:()=>({mode,writesEnabled:mode==='live',busy,session,message,credentialsConfigured})};
+  async function startScheduled(id) {
+    available();
+    if(automaticBatchMode(env)!==mode||mode==='off')throw new RequestError(409,'Automatic processing is not authorized.');
+    if(scans.attendanceBatch(id).actor!=='scheduler')throw new RequestError(409,'Only an immutable scheduled snapshot can start automatically.');
+    scans.beginAttendanceBatch(id);
+    busy=true;session='checking';message='Verifying AgentBook login and Cornerstone…';
+    try {
+      if(await verify()){scans.activateAttendanceBatch(id);return true;}
+      scans.rejectAttendanceBatch(id,message);return false;
+    } catch {
+      scans.rejectAttendanceBatch(id);
+      session='login_required';message='Automatic batch stopped; verify login and review its reserved tickets.';
+      return false;
+    } finally {busy=false;}
+  }
+  return {connect,start,startScheduled,state:()=>({mode,writesEnabled:mode==='live',busy,session,message,credentialsConfigured})};
 }

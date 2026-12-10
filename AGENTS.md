@@ -12,10 +12,12 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
   configured private session and event allowlist; never infer opt-in from a client.
 - 2026-12-08 request supersedes scan-triggered/fresh-full-QR authorization:
   scanner assets must match upstream main; capture NEVER enqueues attendance.
-  Only authenticated admin batches from accepted event-scoped receipts authorize
+  Authenticated admin batches or explicitly enabled trusted automatic snapshots
+  from accepted event-scoped receipts authorize
   jobs, including historical/offline-synced numeric ticket IDs. Preview membership
   is immutable; start requires fresh Cornerstone/session proof and typed live
-  confirmation. No arbitrary client ticket list may authorize writes.
+  confirmation for manual live starts. Automatic live also needs separate trusted
+  auto-write opt-in. No arbitrary client ticket list may authorize writes.
 - Modes and canonical locks remain immutable. Inspection history is not promoted.
   Only proven never-attempted input rejections may be replaced by a new approved
   batch. Uncertain outcomes and verified jobs cannot be resubmitted.
@@ -46,15 +48,51 @@ CSV meaning, persistent SQLite volume and single-instance deployment.
   pauses jobs durably. No automatic replay of old scans during upgrade.
 - Never print/copy tokens, cookies, full QR URLs, attendee details or session JSON.
   Do not copy sibling private state, .env files, diagnostics or databases.
-- DATA_DIR/scans.sqlite schema v5 stores capture separately from attendance jobs.
+- DATA_DIR/scans.sqlite schema v6 stores capture separately from attendance jobs.
   Test migrations from supported older versions and preserve existing records.
 - Synthetic preview data and local fixtures only unless a real inspection or
   controlled test is explicitly authorized. Do not deploy or push without scope.
 - Read CODEX_HANDOFF.md, INTEGRATION.md and README.md for current limits and changed-file reasons.
 
-## Current real-test pause
-The operator confirmed the five supplied QR tickets are under Voided Attendees
-and explicitly paused real AgentBook testing while another person tests. Do not
-make further real login/inspection/restore/unvoid/attendance calls until the user
-resumes that testing. Local fixture/build work is permitted. Keep off/no defaults,
-all private session/input files and prior no-replay locks intact.
+## Current delivery authority — 2026-12-10
+
+Commit/push only integrate-agentbook-checkin and prepare a draft PR into main for
+another developer to review. Do not merge or push main, deploy, publish releases,
+enable production writes or send separate external messages. Persistent settings
+remain off/no/automatic-off. Read docs/DEVELOPER_HANDOFF.md, docs/BLUEPRINT.md and
+docs/OPERATIONS.md for current responsibilities, deliberate gaps and recovery.
+Dated historical reports do not grant active attendance/replay authority.
+
+## Scheduler and observed event initialization
+
+Schema6 adds durable receipts and due/pause state. Automatic collection enrolls
+new accepted numeric scans only, never historical backfill. Collect every five
+minutes while busy; bounded event snapshots await serial activation. Intake
+continues during login pause; failed preflight pauses collection/activation.
+Rearm/restart never replay failed reservations. Clear/restart preserve history;
+started work freezes for review. UTC start provision is not daily identity/reset.
+
+Search navigation/read-back passively waits for the observed exact same-origin
+/api/proxy/acc/events/details/<event> response (HTTP200, completed body, render).
+DOMContentLoaded is not readiness. Do not call attendance APIs or use global
+network-idle. Native-scroll detachment BEFORE row click may re-search once after
+session/no-modal/same-event checks and fresh exact status/header read. Never retry
+row clicks or submits. Missing/replaced modal identity after independent read stops
+in inspect/live. All existing QR and one-attempt safeguards remain in force.
+
+## Completed test authorization and current verification
+
+The user explicitly approved one separate local cycle for three older reset dummy
+registrations after prior outcomes were proven known (two verified successes, one
+never-submitted review; no uncertain prior live outcomes). Each submitted once
+and independently confirmed present, including a separate final browser read.
+Original histories and the new automatic-live-cycle-2026-12-09-1 audit/database are
+immutable no-replay records. That one-time authority is exhausted: no reset,
+restart or resend is authorized by this commit/draft PR.
+
+Latest full verification: 85 Node / 117 Python; 19 scheduler cases include1000 tickets.
+Local image/container smoke passed. Real capture through final worker confirmation
+took 5 min 33.502 s for three tickets; no throughput/SLA claim. Temporary write service
+stopped; production/automatic off. No production URL or named support owner was
+supplied; do not guess. Existing shared-PIN/single-replica pilot exceptions are
+explicitly documented. Backup/restore and future activation require separate scope.

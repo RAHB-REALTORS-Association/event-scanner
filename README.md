@@ -2,6 +2,17 @@
 
 Browser-based ticket capture with a shared SQLite log. Check-in staff can scan with a phone camera or a USB or Bluetooth reader in keyboard mode.
 
+## Documentation
+
+- [Cornerstone blueprint alignment and gaps](docs/BLUEPRINT.md)
+- [Developer review handoff](docs/DEVELOPER_HANDOFF.md)
+- [Operations, configuration, backup and recovery](docs/OPERATIONS.md)
+- [Unreleased changes](CHANGELOG.md)
+- [Real automatic-cycle evidence](docs/verification/2026-12-10-automatic-live-cycle.md)
+
+This integration branch/draft PR is for review. Production writes remain disabled;
+commit/push is not main-merge or deployment approval.
+
 ## Run locally
 
 Use Node.js 22.13 or later.
@@ -157,8 +168,8 @@ transferring it into a restricted server secret directory.
    present` needs no write. A click timeout, crash or missing confirmation stays
    manual review, with no retry from a rescan, overlapping batch, clear or restart.
 
-Create a batch after the event or as soon as scans have synced; there is no
-background rule that automatically authorizes future scans. Batches run serially
+Manual batches can start after the event or as soon as scans have synced.
+Automatic collection is a separate, trusted opt-in described below; it defaults off. Batches run serially
 and continue after the admin page closes. Session expiry pauses affected jobs.
 Verify/login again, then **Resume approved paused jobs** to resume only known
 unattempted jobs in this server run. Review locks remain blocked. Restarting
@@ -171,6 +182,60 @@ may create a live job for the same accepted ticket. A batch may replace a previo
 input rejection only when the server knows no submission was attempted. Existing
 verified or uncertain live jobs are never resubmitted.
 
+### Optional automatic five-minute batches
+
+Latest local controlled verification: three explicitly approved reset dummy tickets
+were captured, collected by the real five-minute timer, submitted once each, and
+independently confirmed present (including a separate final browser read). Capture
+to last worker confirmation was 5 min 33.502 s. This is a three-ticket sample, not
+a throughput guarantee. The temporary write service stopped; persistent production
+and automatic processing remain off. The completed cycle and original markers
+must never be replayed. [Evidence](docs/verification/2026-12-10-automatic-live-cycle.md).
+
+
+Production settings remain off/no. To validate automatic collection locally,
+start the server with `AGENTBOOK_MODE=inspect` and `AGENTBOOK_AUTO_BATCHES=inspect`;
+keep `AGENTBOOK_CONFIRM_WRITES=no` and `AGENTBOOK_AUTO_CONFIRM_WRITES=no`.
+Use the normal scanner after startup. Accepted numeric tickets enroll as durable
+receipts, not attendance jobs. Existing captures are not swept in on enablement.
+Manual previews and all existing canonical job history exclude automatic work.
+Inspection history is never automatically promoted to live.
+
+The first collection runs five minutes after enablement, then every five minutes.
+It collects even while a previous batch is processing. Collections produce frozen,
+event-scoped chunks of `AGENTBOOK_AUTO_BATCH_SIZE` (default 100, maximum 5000).
+Up to 5000 eligible receipts are collected per interval; excess remains durable
+for later collections. Only one batch starts after the preceding queue drains,
+with fresh login/Cornerstone preflight. Tickets run serially; later collections
+wait behind existing work. A five-minute interval is not a completion guarantee.
+The admin status API reports pending receipts, waiting batches and pending jobs.
+No frontend or scanner behavior changed, and clients cannot enable scheduling.
+
+Failed preflight pauses automatic collection/activation durably. Scans arriving
+while paused keep enrollment receipts. Failed reservations remain held for manual
+review and are not automatically retried. After reviewing login and held batches,
+a deliberate trusted off/on configuration cycle can rearm future queued work;
+a restart alone cannot clear the pause. Existing paused jobs still require the
+normal authorized resume workflow. Uncertain/review/success locks never replay.
+Cleared captures invalidate their waiting snapshot without releasing reservations.
+Started batches freeze on restart; unstarted valid snapshots remain durable.
+
+Future provision: arm the scheduler before scanning and set
+`AGENTBOOK_AUTO_START_AT` to a canonical UTC timestamp to collect scans during the
+event but start processing the next day. Start occurs on the first collection
+at/after that time, within five minutes when available. Optional
+`AGENTBOOK_AUTO_EVENT_STARTS` is a JSON mapping of event IDs to UTC start times.
+Without start times processing runs continuously; it does not reset at midnight.
+These are scheduling controls, not daily attendance records. Separate daily
+presence would require day-specific event identities or a separately verified
+day-level workflow; this iteration retains one canonical event/ticket status.
+
+Future automatic live processing additionally requires the existing trusted
+live/yes/private-session gates, `AGENTBOOK_AUTO_BATCHES=live` and separate
+`AGENTBOOK_AUTO_CONFIRM_WRITES=yes`. Do not activate production before controlled
+validation. Resetting an older AgentBook ticket to not-present does not remove
+its local immutable history or authorize automatic resubmission.
+
 ### Search-first processing
 
 Admin batches now open the event page, select Attendees, clear any stale search,
@@ -180,6 +245,29 @@ The exact ticket must appear in the confirmation modal before the single submit.
 A missing search control or no exact result can fall back to the existing approved
 QR route. Ambiguous tickets/headers, session expiry, unexpected modals and blocked
 actions stop safely; they do not trigger an alternative submission attempt.
+
+On search-path navigation, the worker passively waits for AgentBook's observed
+event-details response and its completed render before selecting Attendees. The
+page can become clickable earlier; its later event load resets the selected tab.
+This is a read-only readiness check, not an API attendance write or a wait for
+all background network traffic. Missing/failed initialization stops processing.
+
+Cold event loading can reset the Attendees tab and remove its search field.
+The worker recovers once from a disappeared/hidden field during read-only search
+setup, after checking session and modal safety. A visible blocked field, ambiguous
+controls, expiry or an unexpected modal stops processing. Row-action/submission
+clicks are never retried. Review messages retain fixed failure-stage/category
+labels and elapsed timings, without vendor error text or private details.
+If hydration detaches a row during native scrolling, the worker can re-search
+once before any row click, rechecking session, unchanged event, absence of modals,
+exact ticket, status and Present column. Click failures are never retried. Modal
+presence and exact identity are checked again after independent attendance reads,
+including inspect mode; a disappeared/replaced modal stops safely.
+See [remaining search fix](docs/verification/2026-12-09-search-review-fix.md) for
+vendor reproduction and read-only verification with all three approved tickets.
+
+See [QR 3 investigation](docs/verification/2026-12-09-qr3-pre-submit-fix.md) for
+local regression evidence and the limit on attributing the historical failure.
 
 One browser/context is reused serially within the same batch, event and mode.
 An independent new query-free page still verifies persisted status per ticket.
@@ -195,7 +283,8 @@ seconds. Normal closure lets Python release Chromium; a five-second hard cleanup
 bounds closure. Scope changes, review/expiry and application shutdown close the
 session. This is still one application process and one serial worker.
 
-The five supplied QR images were decoded locally and checked read-only; all
+Historical December8 inspection: the five supplied QR images were decoded locally
+and checked read-only; all
 stopped for review before any new submission. The operator confirmed they are
 under Voided Attendees and paused real testing because someone else is testing.
 Those records remain untouched. Resuming real tests requires the operator's
@@ -224,8 +313,9 @@ This is one sample, not a throughput guarantee. Production writes remain disable
 activation/deployment is a separate explicitly authorized action. The now-present
 dummy is locked against resubmission. See CODEX_HANDOFF.md for sanitized evidence.
 
-Schema v5 adds batch snapshots and job-ownership history without deleting scans
-or old canonical locks. Older application versions reject v5; do not force the
+Schema v6 retains batch snapshots, job ownership and all old locks, and adds
+durable automatic enrollment receipts plus scheduler due/pause state. Older
+application versions reject v6; do not force the
 version number backward. Back up with SQLite online backup before upgrade and
 test restoration on a copy. This remains a single-process, single-replica pilot
 using shared role PINs, not individual staff SSO. No new queue service or database

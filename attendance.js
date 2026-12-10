@@ -125,7 +125,15 @@ export function createAttendance(scans, { mode = 'off', runner = runAttendance, 
         timings.queue_ms=Math.max(0,started-Date.parse(job.createdAt));
         if(verifiedSuccess)timings.confirmed_ms=Math.max(0,Date.now()-Date.parse(job.createdAt));
       }
-      scans.finishAttendance(job, { status, message: messages[status], timings, submissionAttempted, sessionExpired });
+      const stages={browser_start:'browser startup',search_prepare:'instance verification or event loading',ticket_search:'ticket search',qr_open:'QR modal lookup',verify_before:'independent attendance read',modal_validation:'ticket modal validation',submit_trial:'confirmation actionability check',submit_confirmation:'attendance confirmation'};
+      const kinds=new Set(['timeout','guard','session_expired','error','blocked','uncertain']);
+      const diagnostic=result?.diagnostic;
+      let message=messages[status];
+      if(status==='review'&&typeof diagnostic?.stage==='string'&&typeof diagnostic?.kind==='string'&&Object.hasOwn(stages,diagnostic.stage)&&kinds.has(diagnostic.kind)) {
+        const prefix=submissionAttempted?'AgentBook needs manual review':'AgentBook stopped before submission';
+        message=`${prefix} during ${stages[diagnostic.stage]} (${diagnostic.kind}); no automatic retry.`;
+      }
+      scans.finishAttendance(job, { status, message, timings, submissionAttempted, sessionExpired });
     } finally { busy = false; }
   }
   async function resume() {

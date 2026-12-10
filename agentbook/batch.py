@@ -59,9 +59,16 @@ class BatchBrowser:
 
 def response(item,status,message):
     match=re.search(r'Timing (\{.*\})$',message)
-    return {'id':item['id'],'status':status,'timings':json.loads(match.group(1)) if match else {},
+    timings=json.loads(match.group(1)) if match else {}
+    result={'id':item['id'],'status':status,'timings':timings,
         'persistedVerified':status in ('success','already_present'),
         'submissionAttempted':message.startswith('AFTER SUBMIT ATTEMPT') or status=='success'}
+    stages={'browser_start','search_prepare','ticket_search','qr_open','verify_before','modal_validation','submit_trial','submit_confirmation'}
+    kinds={'timeout','guard','session_expired','error','blocked','uncertain'}
+    stage,kind=timings.get('failure_stage'),timings.get('failure_kind')
+    if isinstance(stage,str) and isinstance(kind,str) and stage in stages and kind in kinds:
+        result['diagnostic']={'stage':stage,'kind':kind}
+    return result
 
 
 async def main():

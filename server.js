@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { createBatchRunner } from './batch-runner.js';
 import { createBatchAdmin } from './batch-admin.js';
+import {automaticBatchMode,createAutomaticBatches} from './automatic-batches.js';
 import { attendanceMode, createAttendance, stopAdapters } from './attendance.js';
 import { createAccess } from './access.js';
 import { RequestError, readJson } from './http.js';
@@ -19,10 +20,12 @@ mkdirSync(dataDir, { recursive: true });
 
 const access = createAccess();
 const agentbookMode=attendanceMode();
+automaticBatchMode();
 const scans = openScans(resolve(dataDir, 'scans.sqlite'), access.allowedEvents,agentbookMode,{adminOnly:true});
 const attendance=createAttendance(scans,{mode:agentbookMode,runner:createBatchRunner()});
 const batchAdmin=createBatchAdmin(scans,attendance,{mode:agentbookMode});
-setInterval(()=>{if(!batchAdmin.state().busy)void attendance.tick().catch(()=>{});},1000).unref();
+const automatic=createAutomaticBatches(scans,batchAdmin,attendance);
+setInterval(()=>{void automatic.tick().then(()=>{if(!batchAdmin.state().busy)return attendance.tick();}).catch(()=>{});},1000).unref();
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -87,7 +90,7 @@ const server = createServer(async (request, response) => {
     if(path.startsWith('/api/admin/agentbook')) {
       access.requireSession(request,'admin');
       if(path==='/api/admin/agentbook' && request.method==='GET')
-        return json(response,200,{...batchAdmin.state(),worker:attendance.state(),eventIds:[...access.allowedEvents]});
+        return json(response,200,{...batchAdmin.state(),worker:attendance.state(),automatic:automatic.state(),eventIds:[...access.allowedEvents]});
       if(path==='/api/admin/agentbook/batches' && request.method==='GET')
         return json(response,200,{batches:scans.attendanceBatches()});
       if(path==='/api/admin/agentbook/preview' && request.method==='POST') {

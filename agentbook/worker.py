@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError, Error as PlaywrightError
 
 
 class CheckinError(Exception):
@@ -137,6 +137,11 @@ class AttendanceUnavailable(CheckinError):
     pass
 
 
+class RosterChangedBeforeClick(CheckinError):
+    """Native scroll lost its row before any row click or submission."""
+    pass
+
+
 class AlreadyPresent(CheckinError):
     pass
 
@@ -217,7 +222,10 @@ async def _verify_persisted_attendance(context, event, ticket, timings, search_f
         page.set_default_timeout(5000)
         await page.goto('https://agentbook.com/app', wait_until='domcontentloaded', timeout=30000)
         await _ensure_cornerstone_instance(page)
-        await page.goto(f'https://agentbook.com/app/events/{event}', wait_until='domcontentloaded', timeout=30000)
+        if search_first:
+            await _goto_initialized_event(page,event)
+        else:
+            await page.goto(f'https://agentbook.com/app/events/{event}', wait_until='domcontentloaded', timeout=30000)
         await _ensure_agentbook_session(page)
         if search_first:
             try:
@@ -225,8 +233,8 @@ async def _verify_persisted_attendance(context, event, ticket, timings, search_f
             except SearchUnavailable:
                 if await page.locator('.modal-content:visible').count():
                     raise CheckinError('Unexpected modal before independent QR read')
-                # Restore the legacy query-free, unfiltered read after search fails.
-                await page.goto(f'https://agentbook.com/app/events/{event}',wait_until='domcontentloaded',timeout=30000)
+                # Restore a fully initialized query-free, unfiltered read.
+                await _goto_initialized_event(page,event)
                 await _ensure_agentbook_session(page)
         return await _read_roster_status(page, ticket)
     finally:
@@ -333,6 +341,8 @@ async def _open_ticket_modal(page, ticket: str, timings: dict):
             state="visible", timeout=wait_ms
         )
         modal = await _modal_for_ticket(page, ticket)
+        if modal is None:
+            raise CheckinError('Attendance modal disappeared while opening; no attendance changed')
         timings["modal_path"] = "automatic"
         timings["modal_wait_ms"] = round((time.perf_counter() - start) * 1000)
         return modal
@@ -391,12 +401,20 @@ async def _open_exact_roster_modal(page, ticket, reading):
     )
     if await action.count() != 1:
         raise CheckinError("Matching ticket has no unique Mark as Present action; check already-present status")
-    await action.scroll_into_view_if_needed(timeout=5000)
+    try:
+        await action.scroll_into_view_if_needed(timeout=5000)
+    except PlaywrightError as exc:
+        if 'Element is not attached to the DOM' in str(exc):
+            raise RosterChangedBeforeClick('Roster changed before row click; no attendance changed') from None
+        raise
+    # This click remains outside recovery: a click error is never repeated.
     await action.click(timeout=5000)
     await page.locator("#modal-portal .modal-content:visible").wait_for(
         state="visible", timeout=5000
     )
     modal = await _modal_for_ticket(page, ticket)
+    if modal is None:
+        raise CheckinError('Attendance modal disappeared while opening; no attendance changed')
     return modal
 
 
@@ -459,6 +477,10 @@ async def check_in(url: str, mode: str, *, lease=None, search_first=False) -> tu
     if str(state_path) in ("", ".") or not state_path.is_file():
         return "failed", "Authenticated AgentBook state is missing"
     submitted = False
+    stage = 'browser_start'
+    def failure(kind):
+        timings['failure_stage'] = stage
+        timings['failure_kind'] = kind
     try:
         async with _ticket_context(lease) as (context,page):
             page.set_default_timeout(5000)
@@ -478,28 +500,40 @@ async def check_in(url: str, mode: str, *, lease=None, search_first=False) -> tu
             try:
                 if search_first:
                     search_start=time.perf_counter()
-                    await _prepare_search_page(page,event,getattr(lease,'previous_ticket',None))
                     try:
-                        modal=await _open_search_ticket_modal(page,ticket,timings)
-                    except SearchUnavailable:
-                        await _ensure_agentbook_session(page)
-                        if await page.locator('.modal-content:visible').count():
-                            raise CheckinError('Unexpected modal before QR fallback; no attendance changed')
-                        await page.goto(url,wait_until='domcontentloaded',timeout=30000)
-                        modal=await _open_ticket_modal(page,ticket,timings)
-                        timings['qr_fallback_used']=True
-                    timings['search_ms']=round((time.perf_counter()-search_start)*1000)
+                        stage='search_prepare'
+                        prepare_start=time.perf_counter()
+                        try:
+                            await _prepare_search_page(page,event,getattr(lease,'previous_ticket',None))
+                        finally:
+                            timings['prepare_ms']=round((time.perf_counter()-prepare_start)*1000)
+                        stage='ticket_search'
+                        try:
+                            modal=await _open_search_ticket_modal(page,ticket,timings)
+                        except SearchUnavailable:
+                            await _ensure_agentbook_session(page)
+                            if await page.locator('.modal-content:visible').count():
+                                raise CheckinError('Unexpected modal before QR fallback; no attendance changed')
+                            stage='qr_open'
+                            await page.goto(url,wait_until='domcontentloaded',timeout=30000)
+                            modal=await _open_ticket_modal(page,ticket,timings)
+                            timings['qr_fallback_used']=True
+                    finally:
+                        timings['search_ms']=round((time.perf_counter()-search_start)*1000)
                 else:
+                    stage='search_prepare'
                     instance_start=time.perf_counter()
                     await page.goto('https://agentbook.com/app',wait_until='domcontentloaded',timeout=30000)
                     await _ensure_cornerstone_instance(page)
                     timings['instance_ms']=round((time.perf_counter()-instance_start)*1000)
+                    stage='qr_open'
                     navigation_start=time.perf_counter()
                     await page.goto(url,wait_until='domcontentloaded',timeout=30000)
                     await _ensure_agentbook_session(page)
                     timings['navigation_ms']=round((time.perf_counter()-navigation_start)*1000)
                     modal=await _open_ticket_modal(page,ticket,timings)
             except AlreadyPresent:
+                stage='verify_before'
                 if await verify() != 'present':
                     raise CheckinError('Independent attendance read disagrees — manual review required')
                 return 'already_present', f'Independently verified already present; no submission attempted. {summary()}'
@@ -509,9 +543,16 @@ async def check_in(url: str, mode: str, *, lease=None, search_first=False) -> tu
             await _ensure_agentbook_session(page)
             # QR may open a ticket modal for an already-present registration.
             # Read saved status before requiring any submission control.
+            stage='verify_before'
             before = await verify()
             if before == 'present':
                 return 'already_present', f'Independently verified already present; no submission attempted. {summary()}'
+            stage='modal_validation'
+            # A :visible locator can resolve to a replacement after read-back.
+            # Recheck exact ticket for inspect AND live before using its controls.
+            modal = await _modal_for_ticket(page, ticket)
+            if modal is None:
+                raise CheckinError('Attendance modal disappeared during independent verification; no attendance changed')
             submit = modal.locator('button[type="submit"][form="mark-as-present-form"]')
             if await submit.count() != 1 or (await submit.inner_text()).strip() != "Mark as Present":
                 raise CheckinError("Cannot uniquely identify confirmation INSIDE attendance modal")
@@ -523,11 +564,13 @@ async def check_in(url: str, mode: str, *, lease=None, search_first=False) -> tu
                 raise CheckinError('Attendance modal changed before submission; no attendance changed')
             # Trial click checks Playwright actionability without submitting.
             # If blocked, stop before ANY real click and capture an actionable report.
+            stage='submit_trial'
             trial_start = time.perf_counter()
             try:
                 await submit.click(trial=True, timeout=3500)
             except Exception as exc:
                 timings["submit_trial_ms"] = round((time.perf_counter() - trial_start) * 1000)
+                failure('blocked')
                 path = await _capture_submit_diagnostic(page, submit, ticket, "blocked")
                 return "review", (
                     f"BEFORE SUBMIT — Confirmation button is not clickable: "
@@ -538,19 +581,25 @@ async def check_in(url: str, mode: str, *, lease=None, search_first=False) -> tu
             await _ensure_agentbook_session(page)
             if await _modal_for_ticket(page, ticket) is None:
                 raise CheckinError('Attendance modal disappeared before submission; no attendance changed')
+            stage='submit_confirmation'
             submitted = True
             status, message = await _submit_once(
                 submit, timings,
                 verify=verify,
             )
+            if status in ('review','session_expired'):
+                failure('session_expired' if status=='session_expired' else 'uncertain')
             return status, f"{message} {summary()}"
     except SessionExpired:
+        failure('session_expired')
         tag='AFTER SUBMIT ATTEMPT — Outcome uncertain. ' if submitted else ''
         return "session_expired", f"{tag}AgentBook session expired — login required. {summary()}"
     except CheckinError as exc:
+        failure('guard')
         tag = "AFTER SUBMIT ATTEMPT — " if submitted else "BEFORE SUBMIT — "
         return 'review', f'{tag}{exc}. {summary()}'
     except Exception as exc:
+        failure('timeout' if isinstance(exc,(TimeoutError,PlaywrightTimeoutError)) else 'error')
         tag = "AFTER SUBMIT ATTEMPT — " if submitted else "BEFORE SUBMIT — "
         return "review", f"{tag}AgentBook needs review: {type(exc).__name__}. {summary()}"
 
@@ -570,6 +619,37 @@ async def _ticket_context(lease=None):
             await browser.close()
 
 
+async def _goto_initialized_event(page,event):
+    """Wait passively for the observed event-details load; never call its API.
+
+    DOMContentLoaded precedes event hydration, which resets Attendees and removes
+    rows/modals. The observed details response must finish before UI selection.
+    """
+    import asyncio
+    event_url=f'https://agentbook.com/app/events/{event}'
+    details_path=f'/api/proxy/acc/events/details/{event}'
+    def matches(response):
+        parts=urlsplit(response.url)
+        return (parts.scheme=='https' and parts.netloc=='agentbook.com'
+                and parts.path==details_path
+                and response.request.resource_type in ('xhr','fetch'))
+    async with asyncio.timeout(30):
+        async with page.expect_response(matches,timeout=15000) as response_info:
+            await page.goto(event_url,wait_until='domcontentloaded',timeout=30000)
+        response=await response_info.value
+        if response.status==401:
+            raise SessionExpired('AgentBook session expired — login required')
+        if response.status!=200:
+            raise CheckinError('AgentBook event initialization failed; no attendance changed')
+        if await response.finished() is not None:
+            raise CheckinError('AgentBook event initialization interrupted; no attendance changed')
+        # Let the completed response's React render commit before selecting a tab.
+        await page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        await _ensure_agentbook_session(page)
+        if page.url!=event_url:
+            raise CheckinError('Event page changed during initialization; no attendance changed')
+
+
 async def _prepare_search_page(page,event,previous_ticket=None):
     event_url=f'https://agentbook.com/app/events/{event}'
     visible_modals=await page.locator('.modal-content:visible').count()
@@ -577,11 +657,11 @@ async def _prepare_search_page(page,event,previous_ticket=None):
         if visible_modals!=1 or previous_ticket is None or await _modal_for_ticket(page,previous_ticket) is None:
             raise CheckinError('Unexpected modal before next ticket; no attendance changed')
         # Only discard our known prior ticket modal, by query-free navigation.
-        await page.goto(event_url,wait_until='domcontentloaded',timeout=30000)
+        await _goto_initialized_event(page,event)
     if page.url != event_url:
         await page.goto('https://agentbook.com/app',wait_until='domcontentloaded',timeout=30000)
         await _ensure_cornerstone_instance(page)
-        await page.goto(event_url,wait_until='domcontentloaded',timeout=30000)
+        await _goto_initialized_event(page,event)
     else:
         await _ensure_cornerstone_instance(page)
     await _ensure_agentbook_session(page)
@@ -601,16 +681,28 @@ async def _search_ticket_status(page,ticket,timeout_ms=5000):
         count=await search.count()
         if count>1:raise CheckinError('Ticket search is ambiguous')
         if count==0:raise SearchUnavailable('Ticket search unavailable')
-        await search.fill('',timeout=5000)
         try:
+            # Event hydration can remove the control even after count() succeeded.
+            # Clearing/filling/search reads are read-only and share one recovery.
+            await search.fill('',timeout=5000)
             await _wait_roster_ready(page,timeout_ms=timeout_ms)
             await search.fill(ticket,timeout=5000)
             reading=await _read_ticket_status(page,ticket,timeout_ms=timeout_ms,with_column=True)
             await _ensure_agentbook_session(page)
             if await search.input_value()==ticket:
                 return reading
-        except AttendanceUnavailable:
+        except (AttendanceUnavailable, PlaywrightTimeoutError) as exc:
             await _ensure_agentbook_session(page)
+            if await page.locator('.modal-content:visible').count():
+                raise CheckinError('Unexpected modal during search recovery; no attendance changed') from None
+            if isinstance(exc, PlaywrightTimeoutError):
+                count=await search.count()
+                # A present/visible blocked control or ambiguous DOM is not proof
+                # of hydration. Never retry its action or bypass an overlay.
+                if count>1 or (count==1 and await search.is_visible()):
+                    raise
+                if attempt==1:
+                    raise SearchUnavailable('Search control disappeared after bounded recovery') from None
         # Hydration can replace the tab/filter after navigation. Retry this read
         # once by reselecting Attendees and refilling; never retry a submission.
     # A failed search must not poison the QR fallback's event/modal lookup.
@@ -621,11 +713,25 @@ async def _search_ticket_status(page,ticket,timeout_ms=5000):
 
 
 async def _open_search_ticket_modal(page,ticket,timings):
-    reading=await _search_ticket_status(page,ticket)
-    timings['modal_path']='search'
-    if reading['status']=='present':
-        raise AlreadyPresent('Search independently needs no new submission')
-    return await _open_exact_roster_modal(page,ticket,reading)
+    event_url=page.url
+    for attempt in range(2):
+        reading=await _search_ticket_status(page,ticket)
+        timings['modal_path']='search'
+        if reading['status']=='present':
+            raise AlreadyPresent('Search independently needs no new submission')
+        try:
+            return await _open_exact_roster_modal(page,ticket,reading)
+        except RosterChangedBeforeClick:
+            if attempt==1:
+                raise CheckinError('Roster changed again before row click; manual review required') from None
+            await _ensure_agentbook_session(page)
+            if page.url!=event_url:
+                raise CheckinError('Event page changed during row preparation; no attendance changed') from None
+            if await page.locator('.modal-content:visible').count():
+                raise CheckinError('Unexpected modal during row preparation; no attendance changed') from None
+            # The only failed operation was native scrolling. Re-read exact
+            # search/row/header on the same event; never repeat a row click.
+            timings['row_refreshes']=1
 
 
 async def _wait_roster_ready(page,timeout_ms=5000):

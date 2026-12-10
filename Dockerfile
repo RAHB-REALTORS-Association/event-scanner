@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
     && chmod -R a+rX /opt/agentbook-browsers \
     && rm -rf /var/lib/apt/lists/* /tmp/agentbook-requirements.txt
 COPY agentbook/ ./agentbook/
-COPY server.js access.js http.js scans.js attendance.js batches.js batch-admin.js attendance-qr.js batch-runner.js ./
+COPY server.js access.js http.js scans.js attendance.js batches.js batch-admin.js attendance-qr.js batch-runner.js automatic-batches.js ./
 COPY public/ ./public/
 
 ENV AGENTBOOK_MODE=off AGENTBOOK_CONFIRM_WRITES=no AGENTBOOK_PYTHON=/opt/agentbook-venv/bin/python PLAYWRIGHT_BROWSERS_PATH=/opt/agentbook-browsers

@@ -54,7 +54,7 @@ export function createBatchStore(db, allowedEvents, mode) {
     }
     const confirmed=all.filter(item=>item.ownsJob===1&&item.status==='success'&&Number.isFinite(item.timings.confirmed_ms)).map(item=>item.timings.confirmed_ms).sort((a,b)=>a-b);
     const percentile=p=>confirmed.length?confirmed[Math.ceil(confirmed.length*p)-1]:null;
-    return {id:row.id,eventId:row.event_id,mode:row.mode,status:row.status,message:row.message,
+    return {id:row.id,actor:row.actor,eventId:row.event_id,mode:row.mode,status:row.status,message:row.message,
       createdAt:row.created_at,startedAt:row.started_at,completedAt:row.completed_at,
       total:all.length,eligible:all.filter(item=>item.eligible&&(item.status==='ready')).length,
       counts,performance:{confirmed:confirmed.length,p50_ms:percentile(.5),p95_ms:percentile(.95),p99_ms:percentile(.99)},
@@ -75,7 +75,8 @@ export function createBatchStore(db, allowedEvents, mode) {
   function beginAttendanceBatch(id) {
     const row=batchRow(id);authorized(row);
     if(row.status!=='preview')throw new RequestError(409,'Batch has already started or needs review.');
-    if(Date.now()-Date.parse(row.created_at)>PREVIEW_TTL)throw new RequestError(409,'Preview expired. Create a new preview.');
+    // Scheduled snapshots can wait behind a backlog; manual previews still expire.
+    if(row.actor!=='scheduler'&&Date.now()-Date.parse(row.created_at)>PREVIEW_TTL)throw new RequestError(409,'Preview expired. Create a new preview.');
     const missing=db.prepare(`SELECT 1 FROM attendance_batch_items i LEFT JOIN scans s ON s.id=i.scan_id AND s.outcome='accepted' AND s.event_id=i.event_id AND s.ticket_id=i.ticket_id WHERE i.batch_id=? AND s.id IS NULL LIMIT 1`).get(id);
     if(missing)throw new RequestError(409,'The capture log changed. Create a new preview.');
     db.prepare("UPDATE attendance_batches SET status='checking',message='Verifying AgentBook login and Cornerstone' WHERE id=?").run(id);
@@ -90,6 +91,7 @@ export function createBatchStore(db, allowedEvents, mode) {
       if(mode==='off')throw new RequestError(409,'AgentBook is disabled.');
       const missing=db.prepare(`SELECT 1 FROM attendance_batch_items i LEFT JOIN scans s ON s.id=i.scan_id AND s.outcome='accepted' AND s.event_id=i.event_id AND s.ticket_id=i.ticket_id WHERE i.batch_id=? AND s.id IS NULL LIMIT 1`).get(id);
       if(missing)throw new RequestError(409,'The capture log changed. Create a new preview.');
+      if(row.actor==='scheduler'&&db.prepare(`SELECT 1 FROM attendance_batch_items i JOIN attendance_jobs j ON j.event_id=i.event_id AND j.ticket_id=i.ticket_id WHERE i.batch_id=? LIMIT 1`).get(id))throw new RequestError(409,'Automatic batch conflicts with existing canonical history; manual review required.');
       const now=new Date().toISOString();
       const paused=db.prepare("SELECT 1 FROM attendance_jobs WHERE mode=? AND status IN ('paused','session_expired') LIMIT 1").get(mode);
       const insert=db.prepare(`INSERT INTO attendance_jobs(event_id,ticket_id,mode,status,message,created_at) VALUES(?,?,?,?,?,?)

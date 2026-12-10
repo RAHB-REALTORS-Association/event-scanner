@@ -1,3 +1,129 @@
+# Current review delivery — integrate-agentbook-checkin
+
+The user authorized commit/push of this branch and a draft PR into main for another
+developer's review. No main merge/push, deployment or production-write activation.
+Defaults remain off/no/automatic-off; completed dummy histories must not replay.
+
+Start with [developer handoff](docs/DEVELOPER_HANDOFF.md),
+[blueprint alignment](docs/BLUEPRINT.md), [operations](docs/OPERATIONS.md) and
+[unreleased changes](CHANGELOG.md). Dated sections below are historical evidence,
+not current test/replay permissions. Latest verification:85 Node/117 Python;
+three real automatic dummy successes and independent final PRESENT checks.
+
+---
+
+# Three-ticket automatic local test completed — recorded 2026-12-10
+
+Latest user explicitly approved a new local dummy cycle for the three older reset
+tickets. All prior outcomes were known (two successes, one never-submitted review),
+all three were independently not-present, and original history was preserved.
+One isolated loopback live process captured exactly three receipts, waited the
+actual five-minute timer, and created one automatic event batch 296 ms after due.
+All three submitted once and independently confirmed present. Queue-to-confirmed
+images1/2/3:16.152/29.686/22.811 s. Capture to last confirmation:5m33.502s.
+Separate fresh browser afterward confirmed PRESENT for all three. No retry.
+
+Temporary service stopped before final DB snapshot. Original markers byte-unchanged;
+new exclusive cycle audit/database retained, never restart/delete it to replay.
+Persistent .env off/no, automatic off, frontend/runtime unchanged; no merge/push/
+deployment. Nineteen scheduler tests passed; previous unchanged runtime verification
+85 Node/117 Python remains. Successful local controlled automatic writes are now
+verified; production activation still needs separate explicit authorization.
+
+[Full evidence and every modified file](docs/verification/2026-12-10-automatic-live-cycle.md).
+
+---
+
+# Remaining search review failure fixed — 2026-12-09
+
+Vendor operation trace reproduced Locator.scroll_into_view_if_needed failing with
+detached DOM before any click. Ticket-free network/DOM observations identified
+the root: event-details response arrives after clickable UI, then resets Attendees
+and removes roster/modal. Search navigation and independent reads now passively
+wait for that exact observed response to finish and render before tab selection.
+No API write/read payload, global network-idle, larger timeout or repeat click.
+A residual native-scroll detachment permits one guarded fresh exact search BEFORE
+row click only. Row/click/submission failures remain no-retry. Missing modal cannot
+return None, and exact modal identity is revalidated after independent read for
+inspect/live. Prior scheduler and QR fallback contracts remain unchanged.
+
+Real correlated adapter inspected all3 older approved tickets successfully:
+10.543s /7.907s /19.341s (read-only inspection times, not confirmed check-in speed).
+No submissions; original durable markers byte-unchanged; adapter stopped. Final
+85 Node /117 Python and26 targeted tests passed; local image and disposable
+container smoke passed. Full evidence and package checks are in the report.
+Read-only review found no important issues. Persistent .env off/no, automatic off,
+frontend unchanged, no merge/push/deployment. Earlier failed five-minute test below
+is historical; the successful vendor inspection fixes its search path but does
+not establish a real live automatic attendance-write result.
+
+[Full evidence and every changed file](docs/verification/2026-12-09-search-review-fix.md).
+
+---
+
+# Automatic five-minute batches — 2026-12-09
+
+User authorized default-off server automation for newly accepted scans and
+single-day focus; configured next-day/global/per-event UTC starts are future
+provision. Collections continue while work is busy, split into default100-ticket
+frozen event batches, and drain through one writer. Schema6 adds durable receipt,
+due/pause state without modifying old locks. Failed preflight pauses durably;
+new receipts persist while paused. Canonical jobs in any mode and prior batch
+membership exclude auto processing; inspect receipts never promote to live.
+
+Final local suites85 Node /99 Python passed, including19 scheduler cases and a
+1000-ticket/ten-batch fixture. Review and local image/container smoke passed.
+Real five-minute timer created exactly one inspect-only batch from one older QR
+276 ms after deadline. Preflight passed; vendor ticket search stopped review/error
+before submission (attempted=0). No raw exception retained. Temporary service
+stopped; old marker byte-unchanged. This verifies scheduling, not a successful
+real automatic check-in. Vendor search success remains unverified; no live retry.
+Persistent .env remains off/no and automatic off. Frontend unchanged; no merge,
+push or deployment. Read README for opt-in inspect setup and delayed-start rules.
+
+[Full evidence and every changed file](docs/verification/2026-12-09-automatic-batches.md).
+
+---
+
+# QR 3 pre-submission investigation — 2026-12-09
+
+Found and locally reproduced a cold-event hydration gap: AgentBook resets the
+Attendees tab and removes search/roster; clearing search was outside the guarded
+read-only recovery. A local browser fixture reproduced a BEFORE SUBMIT TimeoutError
+on the old worker; the fix recovers once only for missing/hidden controls, after
+session/modal checks. Visible blocked controls, ambiguity, expiry and unexpected
+modals stop. Search preparation/elapsed timing and safe failure-stage/kind labels
+now survive into persisted operator messages. QR fallback, independent saved-state
+verification, canonical locks and one submission remain intact.
+
+Original QR 3's error text was discarded, so exact historical attribution remains
+unproven. No QR 3 inspection/retry/submission occurred during this investigation;
+only ticket-free event navigation and synthetic intercepted local ticket fixtures.
+QR 3 remains review/attempted=false. Final suites: 66 Node / 99 Python passed;
+review found no important issues. Production off/no, frontend unchanged, no
+merge/push/deployment. See the dated investigation for final tests and file manifest:
+[QR 3 fix evidence](docs/verification/2026-12-09-qr3-pre-submit-fix.md).
+
+---
+
+# Latest controlled test — 2026-12-09
+
+User resumed for three new QR images. One new confirmed present (30.638 seconds
+queue-to-confirmation), one stopped before submission for review, one skipped
+under its existing success lock. Independent query-free read confirmed present
+for the successful ticket and not-present for the other two. Inspect-only follow-up
+for the review ticket passed; original cause remains unproven. No live retries.
+Persistent off/no, frontend unchanged, temporary live service stopped. No merge,
+push or deployment. Fresh suites: 65 Node / 92 Python passed. Another controlled
+test is required before any merge; keep all success/review locks.
+
+Full evidence, limits and every changed/generated file:
+[2026-12-09 verification](docs/verification/2026-12-09-approved-qr-test.md).
+The older five-ticket testing pause below is historical; the resumed scope above
+applies only to the three new images, with no restore/unvoid authorization.
+
+---
+
 # Admin AgentBook batches — 2026-12-08
 
 ## Search-first implementation — 2026-12-08
