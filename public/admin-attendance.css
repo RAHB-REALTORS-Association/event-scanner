@@ -1,0 +1,11 @@
+.attendance-panel { margin-bottom: 24px; padding: 20px; }
+.attendance-panel h2 { margin-top: 0; }
+.attendance-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+.attendance-panel label { display: grid; gap: 6px; max-width: 100%; }
+.attendance-panel select, .attendance-panel input { min-height: 44px; max-width: 100%; }
+.attendance-panel select { padding: 8px; }
+.attendance-panel th { white-space: nowrap; }
+.attendance-panel td { overflow-wrap: anywhere; }
+#attendance-batch-title { overflow-wrap: anywhere; }
+#attendance-message { min-height: 1.5em; }
+@media (max-width: 600px) { .attendance-controls > *, .attendance-panel select { width: 100%; } }

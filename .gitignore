@@ -4,3 +4,10 @@
 .env.*
 !.env.example
 .DS_Store
+
+/private/
+/local-diagnostics/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
