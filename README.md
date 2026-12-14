@@ -44,6 +44,7 @@ Run one server and open the same HTTPS URL on each station. Unlock it with the o
 | `HOST` | Bind address. | `127.0.0.1` locally, `0.0.0.0` in Docker |
 | `PORT` | Server port. | `3000` |
 | `DATA_DIR` | SQLite directory. | `./data` locally, `/app/data` in Docker |
+| `KIOSK_CONTENT` | Optional public agenda or map image. Use a direct HTTPS URL or an image file under `DATA_DIR`. | Unset |
 
 Set the PINs as runtime secrets. Docker sets `NODE_ENV=production` so session cookies are HTTPS-only. PIN attempts are throttled separately for operator and admin access.
 
@@ -59,13 +60,25 @@ The app extracts the event ID and `mark_present` ticket ID from AgentBook event 
 
 ## Self-serve kiosk
 
-Open `/kiosk` over HTTPS, unlock with the operator PIN, then tap **Enable camera** and allow access. Guests hold an AgentBook QR code in the frame. The kiosk shows a brief check-in result before returning to the ready screen. Camera scans use the same event allowlist, offline queue, duplicate handling, and central log as the staffed scanner.
+Open `/kiosk` over HTTPS and unlock with the operator PIN. Choose **Use USB scanner** for a reader in USB keyboard mode. Set the reader to send **Enter / Return** after each scan, or match its terminator under **Scan ends with**. Leave the kiosk page active. The reader works regardless of which page control has focus. The browser remembers USB mode and restores it after unlock. Choose **Stop USB scanner** to switch back.
 
-The kiosk requests a screen wake lock while the camera is running. If you switch away and return, it attempts to resume the camera and reacquire the wake lock. **Screen kept awake** confirms the browser granted it. Power-saving settings and older browsers can prevent screen wake lock. **Stop camera** releases the lock.
+For camera scanning, tap **Enable camera**, allow access, and hold the QR code in the frame. Both modes expect a full AgentBook ticket QR code and share the staffed scanner’s event allowlist, offline queue, duplicate handling, and central log. The kiosk shows a brief check-in result before returning to the ready screen.
+
+The kiosk requests a screen wake lock while either scan mode is active. If you switch away and return, it attempts to reacquire the wake lock and restart the camera if it was running. **Screen kept awake** confirms the browser granted it. Power-saving settings and older browsers can prevent screen wake lock. Stopping the active mode releases the lock.
+
+### Widescreen kiosk agenda or map
+
+On a landscape display at least 1,000 CSS pixels wide, USB scanner mode puts the event image on the left and a large scan prompt on the right. Position the reader below the right side of the screen. The camera and smaller screens use the single-panel layout.
+
+Set `KIOSK_CONTENT` as a Coolify **Runtime Variable** and redeploy. It accepts a public, direct HTTPS image URL such as `https://events.example.com/agenda.png` or a path such as `/app/data/kiosk/agenda.png` on the existing volume. The kiosk supports PNG, JPEG and WebP up to 8 MiB. Use a URL that serves the image directly, and keep the source readable by the app. The image is public so use a guest-facing copy.
+
+Open USB mode once while connected so the browser can cache the image. The kiosk checks for changes every minute and on reconnect. If the connection or image source fails, it keeps the last image that displayed successfully. Replace the mounted image at the same path to update it without restarting. Clearing `KIOSK_CONTENT` clears the prior image from each kiosk on its next successful refresh.
 
 ## Reconcile attendance
 
 Open **Admin** and enter the admin PIN to view the central log. **Export accepted scans** downloads the scan ID, event ID, ticket ID, station ID, scan time, and server receipt time as CSV. Times are UTC. The central view shows duplicate attempts that reached the server, while the CSV contains the first accepted scan for each ticket and event. When importing the CSV into a spreadsheet, use text for the ID columns to preserve leading zeroes.
+
+Use the **Stats** tab for accepted check-ins over time and counts by browser station. The **Event** picker filters both views. The timeline groups scans into intervals sized for the selected event and shows times in the browser’s local timezone. Select a bar to see its exact window and count, or use the arrow keys while a bar has focus. **Refresh** reads the current central log.
 
 Use **All events** to select one or more event IDs and **Hide duplicates** to focus the table on other results. Choose a sort field or select a column heading to sort, and use **Columns** to show optional fields such as Station ID, Scan ID, and Received. The browser remembers the selected columns and sort. Filters apply to the table across every page; the accepted CSV export covers all events.
 

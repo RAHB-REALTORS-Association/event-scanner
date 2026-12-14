@@ -1,5 +1,5 @@
 // The server prepends a cache name derived from the deployed application files.
-const SHELL = ['/', '/kiosk', '/styles.css', '/app.js', '/storage.js', '/ticket.js', '/camera.js', '/scan-feedback.js', '/wake-lock.js', '/qr-worker.js', '/vendor/jsqr.js', '/session.js'];
+const SHELL = ['/', '/kiosk', '/styles.css', '/app.js', '/storage.js', '/ticket.js', '/camera.js', '/kiosk-content.js', '/scan-feedback.js', '/wake-lock.js', '/qr-worker.js', '/vendor/jsqr.js', '/session.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,12 +11,13 @@ import { openScans } from '../scans.js';
 const OPERATOR_PIN = '013729';
 const ADMIN_PIN = '94602817';
 const scannedAt = '2026-11-20T16:00:00.000Z';
+const kioskImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRq8AAAAASUVORK5CYII=', 'base64');
 
 function scan(number, eventId = 'TEST-A', ticketId = '0001', station = 'a') {
   return { id: number.toString(16).padStart(32, '0'), ticketId, eventId, stationId: station.repeat(32), scannedAt };
 }
 
-async function start(t) {
+async function start(t, kioskContent = '') {
   const dir = await mkdtemp(join(tmpdir(), 'scanner-access-test-'));
   let child;
   t.after(async () => {
@@ -35,10 +36,12 @@ async function start(t) {
     insert.run(prior.id, prior.eventId, prior.ticketId, prior.stationId, prior.scannedAt, scannedAt);
   }
   legacy.close();
+  if (kioskContent === 'agenda.png') await writeFile(join(dir, kioskContent), kioskImage);
 
   child = spawn(process.execPath, ['server.js'], {
     env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', DATA_DIR: dir,
-      OPERATOR_PIN, ADMIN_PIN, EVENT_IDS: 'TEST-A, TEST-B', DEFAULT_EVENT_ID: 'TEST-A', DEFAULT_SCAN_SUFFIX: 'Tab' },
+      OPERATOR_PIN, ADMIN_PIN, EVENT_IDS: 'TEST-A, TEST-B', DEFAULT_EVENT_ID: 'TEST-A', DEFAULT_SCAN_SUFFIX: 'Tab',
+      KIOSK_CONTENT: kioskContent },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [stdout] = await Promise.race([
@@ -54,6 +57,60 @@ async function start(t) {
   });
 }
 
+test('kiosk content serves a configured image and supports cache revalidation', async (t) => {
+  const request = await start(t, 'agenda.png');
+  const image = await request('/kiosk-content');
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), kioskImage);
+  const etag = image.headers.get('etag');
+  assert.ok(etag);
+  assert.equal((await request('/kiosk-content', { headers: { 'If-None-Match': etag } })).status, 304);
+});
+
+test('kiosk content rejects non-image data from the persistent volume', async (t) => {
+  const request = await start(t, 'scans.sqlite');
+  const result = await request('/kiosk-content');
+  assert.equal(result.status, 503);
+  assert.equal(await result.text(), '');
+});
+
+test('admin stats filter accepted check-ins across the full log and reconcile stations with time buckets', async (t) => {
+  const request = await start(t);
+  const unlock = async (role, pin) => (await request(`/api/session/${role}`, { method: 'POST', body: { pin } }))
+    .headers.get('set-cookie').split(';')[0];
+  const operator = await unlock('operator', OPERATOR_PIN);
+  const admin = await unlock('admin', ADMIN_PIN);
+  assert.equal((await request('/api/admin/stats')).status, 401);
+  assert.equal((await request('/api/admin/stats', { cookie: operator })).status, 401);
+  assert.equal((await request('/api/admin/stats?event=invalid%20id', { cookie: admin })).status, 400);
+
+  const firstBatch = Array.from({ length: 50 }, (_, i) => scan(i + 10, 'TEST-A', `A-${i}`, 'b'));
+  const later = { ...scan(60, 'TEST-A', 'LATER', 'c'), scannedAt: '2026-11-20T16:10:00.000Z' };
+  const secondEvent = { ...scan(61, 'TEST-B', 'B-1', 'c'), scannedAt: '2026-12-09T16:00:00.000Z' };
+  const dupe = scan(62, 'TEST-A', 'A-0', 'c');
+  const invalid = scan(63, 'WRONG', 'BAD', 'd');
+  for (const batch of [firstBatch, [later, secondEvent, dupe, invalid]]) {
+    assert.equal((await request('/api/scans', { method: 'POST', body: { scans: batch }, cookie: operator })).status, 200);
+  }
+
+  const selected = await (await request('/api/admin/stats?event=TEST-A', { cookie: admin })).json();
+  assert.deepEqual(selected, {
+    eventIds: ['TEST-A', 'TEST-B'], total: 52, intervalSeconds: 300,
+    buckets: [51, 0, 1].map((count, i) => ({ count, start: Date.parse(scannedAt) / 1000 + i * 300 })),
+    stations: [['b', 50], ['a', 1], ['c', 1]].map(([id, count]) => ({ stationId: id.repeat(32), count })),
+  });
+  const all = await (await request('/api/admin/stats', { cookie: admin })).json();
+  assert.equal(all.total, 53);
+  assert.ok(all.buckets.length <= 60);
+  assert.equal(all.buckets.reduce((sum, { count }) => sum + count, 0), 53);
+  assert.equal(all.stations.reduce((sum, { count }) => sum + count, 0), 53);
+  const empty = await (await request('/api/admin/stats?event=NOT-FOUND', { cookie: admin })).json();
+  assert.equal(empty.total, 0);
+  assert.deepEqual(empty.buckets, []);
+  assert.deepEqual(empty.stations, []);
+});
+
 test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV', { timeout: 15000 }, async (t) => {
   const request = await start(t);
   assert.equal((await request('/kiosk')).status,200);
@@ -63,6 +120,7 @@ test('PIN boundaries, stable duplicate outcomes, legacy migration and clean CSV'
   const submit = (scans, cookie) => request('/api/scans', { method: 'POST', body: { scans }, cookie });
   const first = scan(3, 'TEST-A', '0002');
   const secondStation = scan(4, 'TEST-A', '0002', 'b');
+  assert.equal((await request('/kiosk-content')).status, 204);
   assert.equal((await submit([first])).status, 401);
   assert.equal((await request('/api/admin/scans')).status, 401);
   assert.equal((await request('/api/admin/attendance')).status,401);

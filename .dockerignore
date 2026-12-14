@@ -4,6 +4,7 @@
 !server.js
 !access.js
 !http.js
+!kiosk-content.js
 !scans.js
 !public/
 !public/**
