@@ -12,5 +12,15 @@
   },
   "dependencies": {
     "jsqr": "1.4.0"
-  }
+  },
+  "description": "Browser-based event ticket scanning with offline queues and a shared SQLite check-in log.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RAHB-REALTORS-Association/event-scanner.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RAHB-REALTORS-Association/event-scanner/issues"
+  },
+  "homepage": "https://github.com/RAHB-REALTORS-Association/event-scanner#readme"
 }
