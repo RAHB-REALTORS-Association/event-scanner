@@ -86,3 +86,11 @@ Run `npm test` to check QR parsing, suffix handling, PIN permissions, migration,
 5. Use `/api/status` for the health check. After deploying, verify the certificate and health response, then scan a test ticket from a phone and confirm it appears in the admin log.
 
 Coolify starts with a separate central log. Drain any queued LAN-preview scans before switching URLs and export that preview's CSV if you need its records for reconciliation.
+
+## Contributing and security
+
+See the [contribution guide](.github/CONTRIBUTING.md), [code of conduct](.github/CODE_OF_CONDUCT.md), and [security policy](.github/SECURITY.md). Use issues for bugs and feature requests; report vulnerabilities privately.
+
+## License
+
+[MIT](LICENSE) © 2026 Cornerstone Association of REALTORS®. Third-party dependencies and assets retain their own licenses.
